@@ -1,8 +1,12 @@
 """Constants for Lume Market Maker.
 
 This module supports environment-based defaults controlled by `LUME_ENV`:
-- `dev` (default)
-- `prod`
+- `dev` (default) - Monad Testnet (chain_id=10143)
+- `prod` - Monad Mainnet (chain_id=143)
+
+IMPORTANT: This SDK only supports Monad networks:
+- Monad Testnet: chain_id=10143
+- Monad Mainnet: chain_id=143
 
 You can also override individual fields via environment variables:
 - `LUME_API_URL`
@@ -33,25 +37,48 @@ class LumeEnvConfig:
     ctf_exchange_address: str
     negrisk_exchange_address: str
     fee_rate_bps: int
+    # Contract addresses
+    ctf_address: str
+    usdc_address: str
+    negrisk_adapter_address: str
+    lume_operator_address: str
+    # Safe-related addresses
+    safe_proxy_factory: str
+    safe_multisend: str
+    safe_singleton: str
 
 
 # -------- Environment configs --------
-# NOTE: DEV_CONFIG uses the previously hard-coded values.
+# NOTE: DEV_CONFIG uses Monad Testnet addresses.
 DEV_CONFIG = LumeEnvConfig(
     api_url="https://server-graphql-dev.up.railway.app/query",
     chain_id=10143,
     ctf_exchange_address="0x4fEa4E2B6B90f8940ff9A5C7dd75c1299584522D",
     negrisk_exchange_address="0x2cCE4F55DAcab307b48D4d8C1139F1425cCF6759",
     fee_rate_bps=0,
+    ctf_address="0x27c495e778386b57e9e9F309f4cF99DFc3103e1F",
+    usdc_address="0xA7816f47886d9dB9bD41160b9D22764383b0D2E3",
+    negrisk_adapter_address="0xE32fa525d3c6Bda1e248E7b09C3A41Ce7dAc36A5",
+    lume_operator_address="0x746234332A61A6297B52f7a72511F88a814ba4A9",
+    safe_proxy_factory="0xc40AFFB1198b02859E4418C0E0dd210132315940",
+    safe_multisend="0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526",
+    safe_singleton="0xfb1bffC9d739B8D520DaF37dF666da4C687191EA",
 )
 
-# NOTE: Replace placeholders with real production values.
+# NOTE: PROD_CONFIG uses Monad Mainnet addresses.
 PROD_CONFIG = LumeEnvConfig(
     api_url="https://server-graphql-prod.up.railway.app",
     chain_id=143,
     ctf_exchange_address="0xebe539947016C99D59057Cc68cf9718762Da06E2",
     negrisk_exchange_address="0xD93b8F247893243b56DD56BD996a7677C8050561",
     fee_rate_bps=0,
+    ctf_address="0xacC1A39477694Db2fa9D2D0A7da13d52a8Cb35d6",
+    usdc_address="0x754704Bc059F8C67012fEd69BC8A327a5aafb603",
+    negrisk_adapter_address="0xa2165F9F89cA2dC6a3c0582494b68dab46448Fd6",
+    lume_operator_address="0xE5eE82F3D1c988CdA84284db709de43B84Ad55C5",
+    safe_proxy_factory="0x910EC50AC25f28B85591edB44d37b743340BB13e",
+    safe_multisend="0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526",
+    safe_singleton="0xfb1bffC9d739B8D520DaF37dF666da4C687191EA",
 )
 
 
@@ -143,6 +170,17 @@ CTF_EXCHANGE_ADDRESS = _SELECTED_CONFIG.ctf_exchange_address
 NEGRISK_EXCHANGE_ADDRESS = _SELECTED_CONFIG.negrisk_exchange_address
 DEFAULT_FEE_RATE_BPS = _SELECTED_CONFIG.fee_rate_bps
 
+# Contract addresses
+CTF_ADDRESS = _SELECTED_CONFIG.ctf_address
+USDC_ADDRESS = _SELECTED_CONFIG.usdc_address
+NEGRISK_ADAPTER_ADDRESS = _SELECTED_CONFIG.negrisk_adapter_address
+LUME_OPERATOR_ADDRESS = _SELECTED_CONFIG.lume_operator_address
+
+# Safe-related addresses
+SAFE_PROXY_FACTORY = _SELECTED_CONFIG.safe_proxy_factory
+SAFE_MULTISEND = _SELECTED_CONFIG.safe_multisend
+SAFE_SINGLETON = _SELECTED_CONFIG.safe_singleton
+
 # EIP-712 Domain
 DOMAIN_NAME = "Lume CTF Exchange"
 DOMAIN_VERSION = "1"
@@ -158,3 +196,7 @@ USDC_DECIMALS = 6
 SIGNATURE_TYPE_EOA = 0
 SIGNATURE_TYPE_POLY_PROXY = 1
 SIGNATURE_TYPE_POLY_GNOSIS_SAFE = 2
+
+# Monad Chain IDs
+MONAD_TESTNET_CHAIN_ID = 10143
+MONAD_MAINNET_CHAIN_ID = 143
