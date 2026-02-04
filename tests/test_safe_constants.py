@@ -228,11 +228,8 @@ class TestDevConfigAddresses:
 class TestLegacyExports:
     """Tests for legacy constant exports."""
 
-    def test_legacy_exports_available(self, monkeypatch):
+    def test_legacy_exports_available(self):
         """Test legacy constants are exported from the module."""
-        # Set env to dev before importing to ensure consistent state
-        monkeypatch.setenv("LUME_ENV", "dev")
-
         from lume_market_maker.constants import (
             CTF_ADDRESS,
             CTF_EXCHANGE_ADDRESS,
@@ -242,10 +239,9 @@ class TestLegacyExports:
             USDC_ADDRESS,
         )
 
-        # These should be strings (addresses)
-        assert isinstance(CTF_ADDRESS, str)
-        assert isinstance(USDC_ADDRESS, str)
-        assert isinstance(SAFE_PROXY_FACTORY, str)
-        assert isinstance(SAFE_MULTISEND, str)
-        assert isinstance(SAFE_SINGLETON, str)
-        assert isinstance(CTF_EXCHANGE_ADDRESS, str)
+        # These should be strings (addresses) and be valid 42-char hex addresses
+        for addr in [CTF_ADDRESS, USDC_ADDRESS, SAFE_PROXY_FACTORY,
+                     SAFE_MULTISEND, SAFE_SINGLETON, CTF_EXCHANGE_ADDRESS]:
+            assert isinstance(addr, str)
+            assert addr.startswith("0x")
+            assert len(addr) == 42

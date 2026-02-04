@@ -22,6 +22,7 @@ SETUP
 
 import os
 import sys
+from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -73,14 +74,16 @@ def print_section(title: str):
     print(f"{'=' * 60}\n")
 
 
-def to_atomic(amount: float) -> int:
-    """Convert USDC amount to atomic units (6 decimals)."""
-    return int(amount * 1e6)
+def to_atomic(amount: float | int | str | Decimal) -> int:
+    """Convert USDC amount to atomic units (6 decimals) using Decimal arithmetic."""
+    d = Decimal(str(amount))
+    d = d.quantize(Decimal('0.000001'), rounding=ROUND_DOWN)
+    return int(d * Decimal('1000000'))
 
 
-def from_atomic(amount: int) -> float:
-    """Convert atomic units to USDC amount."""
-    return amount / 1e6
+def from_atomic(amount: int) -> Decimal:
+    """Convert atomic units to USDC amount using Decimal arithmetic."""
+    return Decimal(amount) / Decimal('1000000')
 
 
 def main():
@@ -254,16 +257,17 @@ def main():
 
     eoa_usdc = executor.get_usdc_balance(executor.account.address)
     if eoa_usdc < deposit_amount:
-        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc):.6f} USDC")
+        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc)} USDC")
         print(f"       Need at least: {DEPOSIT_AMOUNT} USDC")
-        print("Skipping deposit and subsequent steps...")
-    else:
-        tx_hash = executor.deposit_funds(USDC_ADDRESS, deposit_amount)
-        print(f"Deposit TX: {tx_hash}")
+        print("Exiting - please fund your EOA with USDC first.")
+        sys.exit(1)
 
-        # Check new balance
-        safe_usdc = executor.get_usdc_balance()
-        print(f"New Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
+    tx_hash = executor.deposit_funds(USDC_ADDRESS, deposit_amount)
+    print(f"Deposit TX: {tx_hash}")
+
+    # Check new balance
+    safe_usdc = executor.get_usdc_balance()
+    print(f"New Safe USDC Balance: {from_atomic(safe_usdc)} USDC")
 
     # ==========================================================================
     # STEP 5: Split Position

@@ -209,15 +209,16 @@ class TestQueryMethods:
         )
         assert result is False
 
-    def test_is_approved_for_all_requires_operator(self, mock_dependencies):
-        """Test is_approved_for_all raises when operator not provided."""
+    def test_is_approved_for_all_operator_is_required(self, mock_dependencies):
+        """Test is_approved_for_all requires operator as first positional arg."""
         executor = SafeExecutor(
             private_key=TEST_PRIVATE_KEY,
             safe_address=TEST_SAFE_ADDRESS,
             rpc_url=TEST_RPC_URL,
         )
 
-        with pytest.raises(ValueError, match="operator is required"):
+        # operator is now a required positional argument, so calling without it raises TypeError
+        with pytest.raises(TypeError):
             executor.is_approved_for_all()
 
 
@@ -454,7 +455,7 @@ class TestBatchExecution:
         """Test execute_multisend executes batched calls."""
         mock_safe_tx = MagicMock()
         mock_dependencies["safe"].build_multisig_tx.return_value = mock_safe_tx
-        mock_safe_tx.execute.return_value = (bytes.fromhex("batch" + "0" * 27), None)
+        mock_safe_tx.execute.return_value = (bytes.fromhex("ba7c" * 16), None)
 
         mock_dependencies["contract"].encode_abi.return_value = "0x1234"
 
@@ -484,22 +485,16 @@ class TestBatchExecution:
         call_args = mock_dependencies["safe"].build_multisig_tx.call_args
         assert call_args.kwargs.get("operation") == int(Operation.DELEGATECALL)
 
-    def test_execute_multisend_empty_calls(self, mock_dependencies):
-        """Test execute_multisend with empty call list."""
-        mock_safe_tx = MagicMock()
-        mock_dependencies["safe"].build_multisig_tx.return_value = mock_safe_tx
-        mock_safe_tx.execute.return_value = (bytes.fromhex("empty" + "0" * 27), None)
-
-        mock_dependencies["contract"].encode_abi.return_value = "0x1234"
-
+    def test_execute_multisend_empty_calls_raises(self, mock_dependencies):
+        """Test execute_multisend raises ValueError with empty call list."""
         executor = SafeExecutor(
             private_key=TEST_PRIVATE_KEY,
             safe_address=TEST_SAFE_ADDRESS,
             rpc_url=TEST_RPC_URL,
         )
 
-        tx_hash = executor.execute_multisend([])
-        assert tx_hash is not None
+        with pytest.raises(ValueError, match="calls list must not be empty"):
+            executor.execute_multisend([])
 
 
 class TestInternalMethods:
@@ -550,7 +545,7 @@ class TestNegRiskAdapter:
         """Test execute_merge_neg_risk executes transaction."""
         mock_safe_tx = MagicMock()
         mock_dependencies["safe"].build_multisig_tx.return_value = mock_safe_tx
-        mock_safe_tx.execute.return_value = (bytes.fromhex("neg0" * 16), None)
+        mock_safe_tx.execute.return_value = (bytes.fromhex("ae90" * 16), None)
 
         mock_dependencies["contract"].encode_abi.return_value = "0x1234"
 

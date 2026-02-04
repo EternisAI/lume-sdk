@@ -19,7 +19,6 @@ from lume_market_maker.constants import (
 )
 
 from .errors import (
-    InsufficientAllowanceError,
     InsufficientBalanceError,
     SafeExecutionError,
     SafeNotDeployedError,
@@ -198,21 +197,19 @@ class SafeExecutor:
         )
 
     def is_approved_for_all(
-        self, owner: str | None = None, operator: str | None = None
+        self, operator: str, owner: str | None = None
     ) -> bool:
         """
         Check if operator is approved for all ERC-1155 tokens.
 
         Args:
+            operator: Approved operator (required)
             owner: Token owner (defaults to Safe address)
-            operator: Approved operator
 
         Returns:
             True if approved, False otherwise
         """
         owner = Web3.to_checksum_address(owner or self.safe_address)
-        if operator is None:
-            raise ValueError("operator is required")
         operator = Web3.to_checksum_address(operator)
         return self.ctf.functions.isApprovedForAll(owner, operator).call()
 
@@ -383,6 +380,8 @@ class SafeExecutor:
         Deposit ERC-20 tokens from EOA to Safe.
 
         This is executed from the EOA directly, not via Safe.
+        If the EOA's allowance for the Safe is insufficient, an approve
+        transaction (max uint256) will be automatically submitted first.
 
         Args:
             token_address: Token contract address
@@ -393,7 +392,7 @@ class SafeExecutor:
 
         Raises:
             InsufficientBalanceError: If EOA has insufficient balance
-            InsufficientAllowanceError: If Safe has insufficient allowance
+            SafeExecutionError: If deposit transaction fails
         """
         token_address = Web3.to_checksum_address(token_address)
         token = self.w3.eth.contract(address=token_address, abi=ERC20_ABI)
@@ -486,11 +485,17 @@ class SafeExecutor:
         Execute multiple calls in a single Safe transaction via MultiSend.
 
         Args:
-            calls: List of SafeCall objects to execute
+            calls: List of SafeCall objects to execute (must not be empty)
 
         Returns:
             Transaction hash
+
+        Raises:
+            ValueError: If calls list is empty
         """
+        if not calls:
+            raise ValueError("calls list must not be empty")
+
         # Encode transactions for MultiSend
         # Format: operation (1 byte) + to (20 bytes) + value (32 bytes) + data length (32 bytes) + data
         packed = b""
@@ -589,9 +594,9 @@ class SafeExecutor:
         )
 
         # Sign the transaction
-        safe_tx.sign(self.account.key.hex())
+        safe_tx.sign(self.account.key)
 
         # Execute the transaction
-        tx_hash, _ = safe_tx.execute(self.account.key.hex())
+        tx_hash, _ = safe_tx.execute(self.account.key)
 
         return tx_hash.hex() if hasattr(tx_hash, "hex") else str(tx_hash)

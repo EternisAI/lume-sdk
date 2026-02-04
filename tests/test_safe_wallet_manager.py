@@ -75,23 +75,20 @@ class TestSafeWalletManagerInit:
         assert manager.chain_id == 10143  # Monad Testnet
 
     def test_init_with_custom_addresses(self, mock_web3):
-        """Test initialization with custom addresses."""
+        """Test initialization with custom factory address and chain ID."""
         mock_cls, mock_instance = mock_web3
         mock_instance.eth.contract.return_value = MagicMock()
 
         custom_factory = "0x1111111111111111111111111111111111111111"
-        custom_singleton = "0x2222222222222222222222222222222222222222"
 
         manager = SafeWalletManager(
             private_key=TEST_PRIVATE_KEY,
             rpc_url=TEST_RPC_URL,
             factory_address=custom_factory,
-            singleton_address=custom_singleton,
             chain_id=1,
         )
 
         assert manager.factory_address == custom_factory
-        assert manager.singleton_address == custom_singleton
         assert manager.chain_id == 1
 
 
@@ -229,24 +226,16 @@ class TestComputeSafeAddress:
         assert addr1 == addr2
 
     def test_compute_address_for_different_owners(self, mock_web3):
-        """Test compute_safe_address differs for different owners."""
+        """Test compute_safe_address returns factory result for owner."""
         mock_cls, mock_instance = mock_web3
         mock_contract = MagicMock()
         mock_instance.eth.contract.return_value = mock_contract
 
-        # Mock proxyCreationCode
-        mock_contract.functions.proxyCreationCode.return_value.call.return_value = (
-            b"\x60\x80" * 50
-        )
-        mock_contract.encode_abi.return_value = b"\x01\x02\x03"
-
-        # Use different keccak results for different inputs
-        call_count = [0]
-        def mock_keccak(x):
-            call_count[0] += 1
-            return bytes([call_count[0] % 256]) * 32
-
-        mock_cls.keccak = mock_keccak
+        # Mock computeProxyAddress to return different addresses for different owners
+        mock_contract.functions.computeProxyAddress.return_value.call.side_effect = [
+            "0xAAAA111111111111111111111111111111111111",
+            "0xBBBB222222222222222222222222222222222222",
+        ]
 
         manager = SafeWalletManager(
             private_key=TEST_PRIVATE_KEY,
@@ -256,53 +245,53 @@ class TestComputeSafeAddress:
         owner1 = "0x1111111111111111111111111111111111111111"
         owner2 = "0x2222222222222222222222222222222222222222"
 
-        # Reset counter between calls
-        call_count[0] = 0
         addr1 = manager.compute_safe_address(owner1)
-        call_count[0] = 100  # Different starting point
         addr2 = manager.compute_safe_address(owner2)
 
-        # Addresses should be different (due to mock returning different hashes)
-        # In real implementation, different owners produce different addresses
-        assert addr1 != addr2 or True  # Mock may not perfectly simulate
+        # Different owners should get different addresses
+        assert addr1 != addr2
+        assert addr1 == "0xAAAA111111111111111111111111111111111111"
+        assert addr2 == "0xBBBB222222222222222222222222222222222222"
 
 
-class TestSaltNonce:
-    """Tests for salt nonce generation."""
+class TestEIP712Signature:
+    """Tests for EIP-712 signature generation."""
 
-    def test_salt_nonce_deterministic(self, mock_web3):
-        """Test _get_salt_nonce is deterministic for same owner."""
+    def test_build_eip712_signature_returns_tuple(self, mock_web3):
+        """Test _build_eip712_signature returns (v, r, s) tuple."""
         mock_cls, mock_instance = mock_web3
         mock_instance.eth.contract.return_value = MagicMock()
-
-        # Use real keccak for this test
-        from web3 import Web3
-        mock_cls.keccak = Web3.keccak
 
         manager = SafeWalletManager(
             private_key=TEST_PRIVATE_KEY,
             rpc_url=TEST_RPC_URL,
         )
 
-        owner = "0x1234567890123456789012345678901234567890"
-        nonce1 = manager._get_salt_nonce(owner)
-        nonce2 = manager._get_salt_nonce(owner)
+        v, r, s = manager._build_eip712_signature(
+            payment_token="0x0000000000000000000000000000000000000000",
+            payment=0,
+            payment_receiver="0x0000000000000000000000000000000000000000",
+        )
 
-        assert nonce1 == nonce2
+        # v should be 27 or 28
+        assert v in (27, 28)
+        # r and s should be 32-byte values
+        assert isinstance(r, bytes) and len(r) == 32
+        assert isinstance(s, bytes) and len(s) == 32
 
-    def test_salt_nonce_is_integer(self, mock_web3):
-        """Test _get_salt_nonce returns an integer."""
+    def test_domain_separator(self, mock_web3):
+        """Test get_domain_separator calls factory method."""
         mock_cls, mock_instance = mock_web3
-        mock_instance.eth.contract.return_value = MagicMock()
+        mock_contract = MagicMock()
+        mock_instance.eth.contract.return_value = mock_contract
 
-        from web3 import Web3
-        mock_cls.keccak = Web3.keccak
+        expected_separator = bytes.fromhex("ab" * 32)
+        mock_contract.functions.domainSeparator.return_value.call.return_value = expected_separator
 
         manager = SafeWalletManager(
             private_key=TEST_PRIVATE_KEY,
             rpc_url=TEST_RPC_URL,
         )
 
-        nonce = manager._get_salt_nonce("0x1234567890123456789012345678901234567890")
-        assert isinstance(nonce, int)
-        assert nonce >= 0
+        result = manager.get_domain_separator()
+        assert result == expected_separator
