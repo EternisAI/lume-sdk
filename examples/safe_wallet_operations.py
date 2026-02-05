@@ -246,7 +246,7 @@ def main():
 
     eoa_usdc = executor.get_usdc_balance(executor.account.address)
     if eoa_usdc < deposit_amount:
-        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc)} USDC")
+        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc):.6f} USDC")
         print(f"       Need at least: {DEPOSIT_AMOUNT} USDC")
         print("Exiting - please fund your EOA with USDC first.")
         sys.exit(1)
@@ -256,7 +256,7 @@ def main():
 
     # Check new balance
     safe_usdc = executor.get_usdc_balance()
-    print(f"New Safe USDC Balance: {from_atomic(safe_usdc)} USDC")
+    print(f"New Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
 
     # ==========================================================================
     # STEP 5: Split Position
