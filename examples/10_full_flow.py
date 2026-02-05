@@ -55,7 +55,10 @@ def main():
 
     # --- Step 4: Place a buy order ---
     print("\n=== Step 4: Place a buy order ===")
-    outcome_label = market.outcomes[0].label if market.outcomes else "YES"
+    if not market.outcomes:
+        print("  Market has no outcomes. Cannot place order.")
+        return
+    outcome_label = market.outcomes[0].label
     order_args = OrderArgs(
         market_id=market_id,
         side=OrderSide.BUY,

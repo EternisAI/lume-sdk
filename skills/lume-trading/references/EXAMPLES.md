@@ -28,9 +28,9 @@ print(f"Chain ID:     {client.chain_id}")
 from lume import generate_wallet
 
 private_key, address = generate_wallet()
-print(f"Private key: {private_key}")
-print(f"Address:     {address}")
-# Save private_key securely. Export it:
+print(f"Address: {address}")
+# IMPORTANT: Store private_key securely (e.g. environment variable or secrets manager).
+# Never log or print it in production.
 # export PRIVATE_KEY="<private_key>"
 ```
 

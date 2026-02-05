@@ -806,7 +806,7 @@ class LumeClient:
                     Outcome(
                         id=o["id"],
                         label=o["label"],
-                        token_id=o["tokenId"],
+                        token_id=o.get("tokenId"),
                     )
                     for o in m.get("outcomes", [])
                     if o.get("id")

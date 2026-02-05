@@ -10,7 +10,7 @@ Usage:
 
 import os
 
-from lume import LumeClient
+from lume import LumeClient, from_atomic
 
 
 def main():
@@ -37,9 +37,9 @@ def main():
         return
 
     for o in orders:
-        price = int(o["price"]) / 1_000_000
-        shares = int(o["shares"]) / 1_000_000
-        filled = int(o["filledShares"]) / 1_000_000
+        price = from_atomic(int(o["price"]))
+        shares = from_atomic(int(o["shares"]))
+        filled = from_atomic(int(o["filledShares"]))
         print(
             f"  {o['id']}  {o['side']:<4s}  "
             f"${price:.2f} x {shares:.1f}  "

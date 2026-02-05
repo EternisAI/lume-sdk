@@ -22,7 +22,6 @@ SETUP
 
 import os
 import sys
-from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -64,6 +63,8 @@ from lume import (
     CTF_EXCHANGE_ADDRESS,
     NEGRISK_ADAPTER_ADDRESS,
     NEGRISK_EXCHANGE_ADDRESS,
+    to_atomic,
+    from_atomic,
 )
 from lume.constants import get_config_with_env_overrides
 
@@ -72,18 +73,6 @@ def print_section(title: str):
     print(f"\n{'=' * 60}")
     print(f" {title}")
     print(f"{'=' * 60}\n")
-
-
-def to_atomic(amount: float | int | str | Decimal) -> int:
-    """Convert USDC amount to atomic units (6 decimals) using Decimal arithmetic."""
-    d = Decimal(str(amount))
-    d = d.quantize(Decimal('0.000001'), rounding=ROUND_DOWN)
-    return int(d * Decimal('1000000'))
-
-
-def from_atomic(amount: int) -> Decimal:
-    """Convert atomic units to USDC amount using Decimal arithmetic."""
-    return Decimal(amount) / Decimal('1000000')
 
 
 def main():

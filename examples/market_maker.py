@@ -27,8 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dotenv import load_dotenv
 
-from lume import LumeClient, OrderArgs, OrderSide, WebSocketError
-from lume.graphql import GraphQLError
+from lume import LumeClient, OrderArgs, OrderSide, WebSocketError, GraphQLError
 from lume.types import Market
 
 from safe_executor import SafeExecutor
