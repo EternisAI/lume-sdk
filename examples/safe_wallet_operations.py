@@ -289,8 +289,8 @@ def main():
                     condition_id=CONDITION_ID,
                 )
                 print(f"\nPosition Balances:")
-                print(f"  YES: {balances.yes_balance} (token ID: {balances.yes_token_id})")
-                print(f"  NO:  {balances.no_balance} (token ID: {balances.no_token_id})")
+                print(f"  YES: {from_atomic(balances.yes_balance):.6f} (token ID: {balances.yes_token_id})")
+                print(f"  NO:  {from_atomic(balances.no_balance):.6f} (token ID: {balances.no_token_id})")
             except Exception as e:
                 print(f"Could not fetch position balances: {e}")
 
@@ -327,8 +327,8 @@ def main():
                         condition_id=CONDITION_ID,
                     )
                     print(f"\nNew Position Balances:")
-                    print(f"  YES: {balances.yes_balance}")
-                    print(f"  NO:  {balances.no_balance}")
+                    print(f"  YES: {from_atomic(balances.yes_balance):.6f}")
+                    print(f"  NO:  {from_atomic(balances.no_balance):.6f}")
 
                     safe_usdc = executor.get_usdc_balance()
                     print(f"Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")

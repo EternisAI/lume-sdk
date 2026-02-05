@@ -359,6 +359,7 @@ class LumeClient:
                 shares
                 filledShares
                 collateralLocked
+                feeAmount
                 eoaWallet
                 createdAt
                 updatedAt
@@ -850,8 +851,13 @@ class LumeClient:
             }
         }
         """
-        data = self.graphql.query(query)
-        return data["me"]
+        try:
+            data = self.graphql.query(query)
+            if data.get("me") is None:
+                raise GraphQLError("Authentication failed: no user returned")
+            return data["me"]
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse user profile: {e}") from e
 
     def get_user(
         self, address: Optional[str] = None, username: Optional[str] = None
@@ -880,8 +886,14 @@ class LumeClient:
         }
         """
         variables = {"address": address, "username": username}
-        data = self.graphql.query(query, variables)
-        return data["user"]
+        try:
+            data = self.graphql.query(query, variables)
+            if data.get("user") is None:
+                identifier = address or username or "unknown"
+                raise GraphQLError(f"User not found: {identifier}")
+            return data["user"]
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse user data: {e}") from e
 
     def get_balance(self) -> dict:
         """Get the authenticated user's collateral balance.
