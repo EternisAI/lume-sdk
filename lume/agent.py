@@ -262,13 +262,14 @@ class AgentClient(LumeClient):
         """Get the current registration status of the agent.
 
         Unlike register(), this method only queries the current status
-        without attempting to set up proxy wallet or username.
+        without attempting to set up proxy wallet or username. Calls
+        self.get_me() to fetch user data from the API.
 
         Returns:
-            AgentInfo with current registration status
-
-        Raises:
-            AgentRegistrationError: If unable to fetch status
+            AgentInfo with current registration status. If a GraphQLError
+            occurs or the user does not exist, returns an AgentInfo with
+            is_registered=False and eoa_address used as the user_id and
+            wallet_address.
         """
         try:
             me = self.get_me()
