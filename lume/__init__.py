@@ -1,5 +1,11 @@
 """Lume - Python SDK for Lume prediction markets."""
 
+from lume.agent import (
+    AgentClient,
+    AgentInfo,
+    AgentRegistrationError,
+    create_agent_from_env,
+)
 from lume.amount_calculator import AmountCalculator, OrderAmounts
 from lume.client import LumeClient
 from lume.constants import (
@@ -61,6 +67,11 @@ from lume.websocket import GraphQLWebSocketClient
 
 __version__ = "0.1.0"
 __all__ = [
+    # Agent
+    "AgentClient",
+    "AgentInfo",
+    "AgentRegistrationError",
+    "create_agent_from_env",
     # Calculator
     "AmountCalculator",
     "OrderAmounts",
