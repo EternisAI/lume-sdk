@@ -1,4 +1,4 @@
-"""Constants for Lume Market Maker.
+"""Constants for Lume.
 
 This module supports environment-based defaults controlled by `LUME_ENV`:
 - `dev` (default) - Monad Testnet (chain_id=10143)

@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from eth_account import Account
 
-from lume_market_maker.safe.errors import SafeNotDeployedError, SafeWalletError
-from lume_market_maker.safe.wallet_manager import SafeWalletManager
+from lume.safe.errors import SafeNotDeployedError, SafeWalletError
+from lume.safe.wallet_manager import SafeWalletManager
 
 
 # Test private key (DO NOT USE IN PRODUCTION)
@@ -23,7 +23,7 @@ def test_account():
 @pytest.fixture
 def mock_web3():
     """Create a mock Web3 instance."""
-    with patch("lume_market_maker.safe.wallet_manager.Web3") as mock:
+    with patch("lume.safe.wallet_manager.Web3") as mock:
         mock_instance = MagicMock()
         mock.HTTPProvider.return_value = MagicMock()
         mock.return_value = mock_instance

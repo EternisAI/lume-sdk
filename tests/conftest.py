@@ -126,7 +126,7 @@ def test_user(db_connection, test_account):
 @pytest.fixture
 def graphql_client(api_url):
     """Create a GraphQL client for the test API."""
-    from lume_market_maker.graphql import GraphQLClient
+    from lume.graphql import GraphQLClient
     return GraphQLClient(api_url)
 
 
@@ -138,7 +138,7 @@ def websocket_client(ws_url, test_account, chain_id, graphql_client):
     Note: The client is NOT connected by default.
     Tests should call `await client.connect()` when ready.
     """
-    from lume_market_maker.websocket import GraphQLWebSocketClient
+    from lume.websocket import GraphQLWebSocketClient
 
     return GraphQLWebSocketClient(
         ws_url=ws_url,

@@ -21,7 +21,7 @@ import sys
 # Add parent directory to path for local development
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from lume_market_maker import LumeClient
+from lume import LumeClient
 
 
 async def subscribe_to_orders():

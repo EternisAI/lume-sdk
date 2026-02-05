@@ -10,7 +10,8 @@ from typing import Any, AsyncIterator, Optional
 import websockets
 from eth_account.signers.local import LocalAccount
 
-from lume_market_maker.graphql import GraphQLClient, GraphQLError
+from lume.exceptions import GraphQLError, WebSocketError
+from lume.graphql import GraphQLClient
 
 
 @dataclass
@@ -30,11 +31,6 @@ class WalletAuthChallenge:
     expires_at: str
     domain: WalletAuthDomain
 
-
-class WebSocketError(Exception):
-    """WebSocket-related error."""
-
-    pass
 
 
 class GraphQLWebSocketClient:

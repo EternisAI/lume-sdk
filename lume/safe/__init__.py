@@ -1,6 +1,6 @@
-"""Safe wallet management for Lume Market Maker."""
+"""Safe wallet management for Lume."""
 
-from lume_market_maker.safe.errors import (
+from lume.safe.errors import (
     InsufficientAllowanceError,
     InsufficientBalanceError,
     MarketNotResolvedError,
@@ -9,14 +9,14 @@ from lume_market_maker.safe.errors import (
     SafeNotDeployedError,
     SafeWalletError,
 )
-from lume_market_maker.safe.executor import SafeExecutor
-from lume_market_maker.safe.types import (
+from lume.safe.executor import SafeExecutor
+from lume.safe.types import (
     Operation,
     PositionBalances,
     SafeCall,
     SafeTransactionResult,
 )
-from lume_market_maker.safe.wallet_manager import SafeWalletManager
+from lume.safe.wallet_manager import SafeWalletManager
 
 __all__ = [
     # Classes

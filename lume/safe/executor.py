@@ -11,7 +11,7 @@ from safe_eth.eth import EthereumClient
 from safe_eth.safe import Safe
 from web3 import Web3
 
-from lume_market_maker.constants import (
+from lume.constants import (
     CTF_ADDRESS,
     SAFE_MULTISEND,
     USDC_ADDRESS,

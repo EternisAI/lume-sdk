@@ -1,9 +1,43 @@
-"""Custom exceptions for Safe wallet operations."""
+"""Exceptions for the Lume SDK.
+
+All SDK exceptions inherit from :class:`LumeError`.
+
+Hierarchy::
+
+    LumeError
+    ├── GraphQLError
+    ├── WebSocketError
+    └── SafeError
+        ├── SafeWalletError
+        ├── SafeExecutionError
+        ├── SafeNotDeployedError
+        ├── InsufficientBalanceError
+        ├── InsufficientAllowanceError
+        └── MarketNotResolvedError
+"""
 
 from __future__ import annotations
 
 
-class SafeError(Exception):
+class LumeError(Exception):
+    """Base exception for all Lume SDK errors."""
+
+    pass
+
+
+class GraphQLError(LumeError):
+    """Error from a GraphQL request."""
+
+    pass
+
+
+class WebSocketError(LumeError):
+    """WebSocket connection or protocol error."""
+
+    pass
+
+
+class SafeError(LumeError):
     """Base exception for Safe-related errors."""
 
     pass
@@ -19,6 +53,14 @@ class SafeExecutionError(SafeError):
     """Error during Safe transaction execution."""
 
     pass
+
+
+class SafeNotDeployedError(SafeError):
+    """Safe wallet not deployed at the expected address."""
+
+    def __init__(self, address: str):
+        self.address = address
+        super().__init__(f"Safe not deployed at address: {address}")
 
 
 class InsufficientBalanceError(SafeError):
@@ -53,11 +95,3 @@ class MarketNotResolvedError(SafeError):
     def __init__(self, condition_id: str):
         self.condition_id = condition_id
         super().__init__(f"Market not resolved for condition: {condition_id}")
-
-
-class SafeNotDeployedError(SafeError):
-    """Safe wallet not deployed at the expected address."""
-
-    def __init__(self, address: str):
-        self.address = address
-        super().__init__(f"Safe not deployed at address: {address}")

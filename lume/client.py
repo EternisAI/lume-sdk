@@ -1,19 +1,20 @@
-"""Main client for Lume Market Maker."""
+"""Main client for Lume."""
 from typing import AsyncIterator, Optional
 
-from lume_market_maker.constants import (
+from lume.constants import (
     SIGNATURE_TYPE_POLY_GNOSIS_SAFE,
     get_config_with_env_overrides,
 )
-from lume_market_maker.graphql import GraphQLClient, GraphQLError
-from lume_market_maker.order_builder import OrderBuilder
-from lume_market_maker.subscriptions import (
+from lume.exceptions import GraphQLError
+from lume.graphql import AuthenticatedGraphQLClient, GraphQLClient
+from lume.order_builder import OrderBuilder
+from lume.subscriptions import (
     OrderUpdate,
     PositionUpdate,
     SubscriptionManager,
 )
-from lume_market_maker.websocket import GraphQLWebSocketClient
-from lume_market_maker.types import (
+from lume.websocket import GraphQLWebSocketClient
+from lume.types import (
     Event,
     Market,
     Order,
@@ -77,29 +78,22 @@ class LumeClient:
         self.ctf_exchange_address = resolved_ctf_exchange_address
         self.negrisk_exchange_address = resolved_negrisk_exchange_address
 
-        # Initialize GraphQL client
-        self.graphql = GraphQLClient(resolved_api_url)
-
-        # Initialize order builder
         self.order_builder = OrderBuilder(
             private_key=private_key,
             chain_id=resolved_chain_id,
             fee_rate_bps=resolved_fee_rate_bps,
             signature_type=signature_type,
         )
-
-        # Store EOA address
         self.eoa_address = self.order_builder.eoa_address
+        self.graphql = AuthenticatedGraphQLClient(
+            resolved_api_url, self.order_builder.account
+        )
 
-        # Get or set proxy wallet
         self._proxy_wallet = proxy_wallet
         if self._proxy_wallet is None:
             self._proxy_wallet = self._fetch_proxy_wallet()
 
-        # WebSocket URL derived from API URL
         self.ws_url = self._derive_ws_url(resolved_api_url)
-
-        # Lazy-initialized WebSocket client and subscription manager
         self._ws_client: Optional[GraphQLWebSocketClient] = None
         self._subscription_manager: Optional[SubscriptionManager] = None
 
@@ -192,7 +186,6 @@ class LumeClient:
                 if o.get("id")
             ]
 
-            # Extract isNegRisk from event
             is_neg_risk = None
             if (
                 market_data.get("event")
@@ -290,7 +283,6 @@ class LumeClient:
             if outcome.label.upper() == outcome_label_upper:
                 return outcome
 
-        # If not found, raise error with available outcomes
         available = ", ".join([o.label for o in market.outcomes])
         raise ValueError(
             f"Outcome '{outcome_label}' not found. Available outcomes: {available}"
@@ -317,22 +309,15 @@ class LumeClient:
             GraphQLError: If the operation fails
             ValueError: If outcome not found
         """
-        # Get market information including isNegRisk and outcomes
         market = self.get_market(order_args.market_id)
-
-        # Resolve outcome from label (pass market to avoid duplicate fetch)
         outcome = self._resolve_outcome(
             order_args.market_id, order_args.outcome, market
         )
-
-        # Determine exchange address based on isNegRisk (default to CTF)
         exchange_address = (
             self.negrisk_exchange_address
             if market.is_neg_risk
             else self.ctf_exchange_address
         )
-
-        # Build and sign order
         signed_order = self.order_builder.build_and_sign_order(
             proxy_wallet=self.proxy_wallet,
             order_args=order_args,
@@ -401,7 +386,7 @@ class LumeClient:
                 shares=order_data["shares"],
                 filled_shares=order_data["filledShares"],
                 collateral_locked=order_data["collateralLocked"],
-                fee_amount=order_data["feeAmount"],
+                fee_amount=order_data.get("feeAmount", "0"),
                 eoa_wallet=order_data["eoaWallet"],
                 created_at=order_data["createdAt"],
                 updated_at=order_data["updatedAt"],
@@ -522,7 +507,6 @@ class LumeClient:
             GraphQLError: If the query fails
             ValueError: If outcome not found
         """
-        # Resolve outcome from label
         resolved_outcome = self._resolve_outcome(market_id, outcome)
 
         query = """
@@ -553,7 +537,7 @@ class LumeClient:
             outcome_data = Outcome(
                 id=orderbook_data["outcome"]["id"],
                 label=orderbook_data["outcome"]["label"],
-                token_id=orderbook_data["outcome"]["tokenId"],
+                token_id=orderbook_data["outcome"].get("tokenId"),
             )
 
             bids = [
@@ -586,18 +570,14 @@ class LumeClient:
             GraphQLError: If the mutation fails
         """
         mutation = """
-        mutation($input: CancelOrderInput!) {
-            cancelOrder(input: $input) {
+        mutation($orderId: ID!) {
+            cancelOrder(orderId: $orderId) {
                 id
                 status
             }
         }
         """
-        variables = {
-            "input": {
-                "orderId": order_id,
-            }
-        }
+        variables = {"orderId": order_id}
 
         try:
             data = self.graphql.mutate(mutation, variables)
@@ -702,20 +682,19 @@ class LumeClient:
                     title
                     resolutionCriteria
                     startDate
-                    endDate
-                    createdAt
                     imageUrl
-                    status
                     volume
-                    liquidity
-                    openInterest
                     category
-                    tags
                     isNegRisk
+                    isFeatured
+                    deadline
+                    concludedAt
                     markets {
                         id
                         slug
                         question
+                        status
+                        volume
                         outcomes {
                             id
                             label
@@ -746,7 +725,7 @@ class LumeClient:
                         Outcome(
                             id=o["id"],
                             label=o["label"],
-                            token_id=o["tokenId"],
+                            token_id=o.get("tokenId"),
                         )
                         for o in m.get("outcomes", [])
                         if o.get("id")
@@ -765,18 +744,14 @@ class LumeClient:
                         id=e["id"],
                         slug=e["slug"],
                         title=e["title"],
-                        status=e["status"],
+                        status=None,
                         category=e["category"],
-                        tags=e.get("tags", []),
+                        tags=[],
                         markets=markets,
                         resolution_criteria=e.get("resolutionCriteria"),
                         start_date=e.get("startDate"),
-                        end_date=e.get("endDate"),
-                        created_at=e.get("createdAt"),
                         image_url=e.get("imageUrl"),
                         volume=e.get("volume"),
-                        liquidity=e.get("liquidity"),
-                        open_interest=e.get("openInterest"),
                         is_neg_risk=e.get("isNegRisk"),
                     )
                 )
@@ -832,7 +807,7 @@ class LumeClient:
                     Outcome(
                         id=o["id"],
                         label=o["label"],
-                        token_id=o["tokenId"],
+                        token_id=o.get("tokenId"),
                     )
                     for o in m.get("outcomes", [])
                     if o.get("id")
@@ -852,6 +827,783 @@ class LumeClient:
             raise GraphQLError(
                 f"Failed to parse markets data from response: {e}"
             ) from e
+
+    # ==================== Account & Balance ====================
+
+    def get_me(self) -> dict:
+        """Get the authenticated user's profile.
+
+        Returns:
+            Dict with id, username, address, proxyWalletAddress, eoaWalletAddress,
+            karma, totalVolume, totalTrades.
+        """
+        query = """
+        query {
+            me {
+                id
+                address
+                username
+                proxyWalletAddress
+                eoaWalletAddress
+                karma
+                totalVolume
+                totalTrades
+            }
+        }
+        """
+        try:
+            data = self.graphql.query(query)
+            if data.get("me") is None:
+                raise GraphQLError("Authentication failed: no user returned")
+            return data["me"]
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse user profile: {e}") from e
+
+    def get_user(
+        self, address: Optional[str] = None, username: Optional[str] = None
+    ) -> dict:
+        """Get a user by wallet address or username.
+
+        Args:
+            address: Wallet address.
+            username: Username.
+
+        Returns:
+            Dict with user data (same fields as ``get_me``).
+        """
+        query = """
+        query($address: String, $username: String) {
+            user(address: $address, username: $username) {
+                id
+                address
+                username
+                proxyWalletAddress
+                eoaWalletAddress
+                karma
+                totalVolume
+                totalTrades
+            }
+        }
+        """
+        variables = {"address": address, "username": username}
+        try:
+            data = self.graphql.query(query, variables)
+            if data.get("user") is None:
+                identifier = address or username or "unknown"
+                raise GraphQLError(f"User not found: {identifier}")
+            return data["user"]
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse user data: {e}") from e
+
+    def get_balance(self) -> dict:
+        """Get the authenticated user's collateral balance.
+
+        Returns:
+            Dict with balance, locked, available,
+            lifetimeDeposits, lifetimeWithdrawals.
+        """
+        query = """
+        query {
+            myBalance {
+                userId
+                balance
+                locked
+                available
+                lifetimeDeposits
+                lifetimeWithdrawals
+                createdAt
+                updatedAt
+            }
+        }
+        """
+        data = self.graphql.query(query)
+        return data["myBalance"]
+
+    def update_proxy_wallet(self) -> bool:
+        """Set or update the proxy wallet address (derived from EOA).
+
+        Returns:
+            True on success.
+        """
+        mutation = """
+        mutation {
+            updateProxyWallet
+        }
+        """
+        data = self.graphql.mutate(mutation)
+        return data["updateProxyWallet"]
+
+    def update_username(self, username: str) -> bool:
+        """Set or update the authenticated user's username.
+
+        Args:
+            username: New username (must be unique).
+
+        Returns:
+            True on success.
+        """
+        mutation = """
+        mutation($username: String!) {
+            updateUsername(username: $username)
+        }
+        """
+        data = self.graphql.mutate(mutation, {"username": username})
+        return data["updateUsername"]
+
+    # ==================== Market Discovery ====================
+
+    def get_event(self, event_id: str) -> dict:
+        """Get an event by ID.
+
+        Args:
+            event_id: Event UUID.
+
+        Returns:
+            Dict with full event data including markets, outcomes, and volume.
+        """
+        query = """
+        query($id: ID!) {
+            event(id: $id) {
+                id
+                slug
+                title
+                startDate
+                imageUrl
+                volume
+                category
+                resolutionCriteria
+                isNegRisk
+                isFeatured
+                deadline
+                markets {
+                    id
+                    slug
+                    question
+                    conditionId
+                    status
+                    volume
+                    tickSize
+                    outcomes {
+                        id
+                        label
+                        tokenId
+                        price
+                        bestBid
+                        bestAsk
+                        lastTradePrice
+                    }
+                }
+            }
+        }
+        """
+        data = self.graphql.query(query, {"id": event_id})
+        return data["event"]
+
+    def get_event_by_slug(self, slug: str) -> dict:
+        """Get an event by its URL slug.
+
+        Args:
+            slug: URL-friendly event identifier.
+
+        Returns:
+            Dict with full event data.
+        """
+        query = """
+        query($slug: String!) {
+            eventBySlug(slug: $slug) {
+                id
+                slug
+                title
+                startDate
+                imageUrl
+                volume
+                category
+                resolutionCriteria
+                isNegRisk
+                isFeatured
+                deadline
+                markets {
+                    id
+                    slug
+                    question
+                    conditionId
+                    status
+                    volume
+                    tickSize
+                    outcomes {
+                        id
+                        label
+                        tokenId
+                        price
+                        bestBid
+                        bestAsk
+                        lastTradePrice
+                    }
+                }
+            }
+        }
+        """
+        data = self.graphql.query(query, {"slug": slug})
+        return data["eventBySlug"]
+
+    def get_orderbooks(self, market_id: str) -> list[OrderBook]:
+        """Get order books for all outcomes in a market.
+
+        Args:
+            market_id: Market UUID.
+
+        Returns:
+            List of OrderBook objects (one per outcome).
+        """
+        query = """
+        query($marketId: ID!) {
+            orderBooks(marketId: $marketId) {
+                outcome {
+                    id
+                    label
+                    tokenId
+                }
+                bids {
+                    price
+                    shares
+                }
+                asks {
+                    price
+                    shares
+                }
+            }
+        }
+        """
+        data = self.graphql.query(query, {"marketId": market_id})
+
+        books = []
+        for ob in data["orderBooks"]:
+            outcome = Outcome(
+                id=ob["outcome"]["id"],
+                label=ob["outcome"]["label"],
+                token_id=ob["outcome"].get("tokenId"),
+            )
+            bids = [OrderBookLevel(price=b["price"], shares=b["shares"]) for b in ob["bids"]]
+            asks = [OrderBookLevel(price=a["price"], shares=a["shares"]) for a in ob["asks"]]
+            books.append(OrderBook(outcome=outcome, bids=bids, asks=asks))
+        return books
+
+    def get_price_history(
+        self,
+        market_id: str,
+        outcome_id: str,
+        interval: str,
+        start_date: str,
+        end_date: str,
+    ) -> list[dict]:
+        """Get OHLCV price candles for charting.
+
+        Args:
+            market_id: Market UUID.
+            outcome_id: Outcome UUID.
+            interval: Candle interval (ONE_MINUTE, FIVE_MINUTES, FIFTEEN_MINUTES,
+                ONE_HOUR, FOUR_HOURS, ONE_DAY, ONE_WEEK).
+            start_date: Start of date range (ISO 8601).
+            end_date: End of date range (ISO 8601).
+
+        Returns:
+            List of candle dicts with open, high, low, close, volume, trades,
+            timestamp.
+        """
+        query = """
+        query($marketId: ID!, $outcomeId: ID!, $interval: CandleInterval!,
+              $startDate: DateTime!, $endDate: DateTime!) {
+            priceHistory(marketId: $marketId, outcomeId: $outcomeId,
+                         interval: $interval, startDate: $startDate,
+                         endDate: $endDate) {
+                marketId
+                timestamp
+                interval
+                open
+                high
+                low
+                close
+                volume
+                trades
+            }
+        }
+        """
+        variables = {
+            "marketId": market_id,
+            "outcomeId": outcome_id,
+            "interval": interval,
+            "startDate": start_date,
+            "endDate": end_date,
+        }
+        data = self.graphql.query(query, variables)
+        return data["priceHistory"]
+
+    # ==================== Orders & Positions ====================
+
+    def get_my_orders(
+        self,
+        market_id: str,
+        status: Optional[str] = None,
+        first: int = 20,
+        after: Optional[str] = None,
+    ) -> dict:
+        """Get the authenticated user's orders for a market.
+
+        Args:
+            market_id: Market UUID.
+            status: Filter by order status (OPEN, FILLED, CANCELLED, etc.).
+            first: Page size.
+            after: Cursor for pagination.
+
+        Returns:
+            Dict with orders list, pageInfo, and totalCount.
+        """
+        query = """
+        query($marketId: ID!, $status: OrderStatus, $first: Int, $after: ID) {
+            myOrders(marketId: $marketId, status: $status, first: $first, after: $after) {
+                orders {
+                    id
+                    marketId
+                    outcomeId
+                    userId
+                    side
+                    type
+                    status
+                    timeInForce
+                    price
+                    shares
+                    filledShares
+                    collateralLocked
+                    eoaWallet
+                    createdAt
+                    updatedAt
+                    expiresAt
+                    settledShares
+                }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
+                totalCount
+            }
+        }
+        """
+        variables = {
+            "marketId": market_id,
+            "status": status,
+            "first": first,
+            "after": after,
+        }
+        data = self.graphql.query(query, variables)
+        return data["myOrders"]
+
+    def get_my_positions(
+        self,
+        market_id: str,
+        first: int = 20,
+        after: Optional[str] = None,
+    ) -> dict:
+        """Get the authenticated user's positions for a market.
+
+        Args:
+            market_id: Market UUID.
+            first: Page size.
+            after: Cursor for pagination.
+
+        Returns:
+            Dict with positions list, pageInfo, and totalCount.
+        """
+        query = """
+        query($marketId: ID!, $first: Int, $after: ID) {
+            myPositions(marketId: $marketId, first: $first, after: $after) {
+                positions {
+                    id
+                    marketId
+                    userId
+                    outcome {
+                        id
+                        label
+                        tokenId
+                    }
+                    shares
+                    averagePrice
+                    pnlRealized
+                    pnlUnrealized
+                    percentPnl
+                    initialValue
+                    currentValue
+                    createdAt
+                    updatedAt
+                }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
+                totalCount
+            }
+        }
+        """
+        variables = {"marketId": market_id, "first": first, "after": after}
+        data = self.graphql.query(query, variables)
+        return data["myPositions"]
+
+    def mint_complete_set(self, market_id: str, shares: str) -> bool:
+        """Mint a complete set of outcomes by locking collateral.
+
+        Args:
+            market_id: Market UUID.
+            shares: Number of complete sets to mint (decimal string).
+
+        Returns:
+            True on success.
+        """
+        mutation = """
+        mutation($input: CompleteSetInput!) {
+            mintCompleteSet(input: $input)
+        }
+        """
+        variables = {"input": {"marketId": market_id, "shares": shares}}
+        data = self.graphql.mutate(mutation, variables)
+        return data["mintCompleteSet"]
+
+    def redeem_complete_set(self, market_id: str, shares: str) -> dict:
+        """Redeem a complete set of outcomes to unlock collateral.
+
+        Args:
+            market_id: Market UUID.
+            shares: Number of complete sets to redeem (decimal string).
+
+        Returns:
+            Dict with redeemed, received, and message.
+        """
+        mutation = """
+        mutation($input: CompleteSetInput!) {
+            redeemCompleteSet(input: $input) {
+                redeemed
+                received
+                message
+            }
+        }
+        """
+        variables = {"input": {"marketId": market_id, "shares": shares}}
+        data = self.graphql.mutate(mutation, variables)
+        return data["redeemCompleteSet"]
+
+    # ==================== Trades ====================
+
+    def get_trades(
+        self,
+        market_id: str,
+        outcome_id: Optional[str] = None,
+        first: int = 100,
+        after: Optional[str] = None,
+    ) -> dict:
+        """Get executed trades for a market.
+
+        Args:
+            market_id: Market UUID.
+            outcome_id: Optional outcome ID filter.
+            first: Page size.
+            after: Cursor for pagination.
+
+        Returns:
+            Dict with trades list, pageInfo, and totalCount.
+        """
+        query = """
+        query($marketId: ID!, $outcomeId: ID, $first: Int, $after: ID) {
+            trades(marketId: $marketId, outcomeId: $outcomeId, first: $first, after: $after) {
+                trades {
+                    id
+                    marketId
+                    outcomeId
+                    buyerOrderId
+                    sellerOrderId
+                    buyerUserId
+                    sellerUserId
+                    price
+                    shares
+                    executedAt
+                    txHash
+                }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
+                totalCount
+            }
+        }
+        """
+        variables = {
+            "marketId": market_id,
+            "outcomeId": outcome_id,
+            "first": first,
+            "after": after,
+        }
+        data = self.graphql.query(query, variables)
+        return data["trades"]
+
+    # ==================== Comments ====================
+
+    def get_comment_replies(
+        self,
+        comment_id: str,
+        first: int = 20,
+        after: Optional[str] = None,
+    ) -> dict:
+        """Get replies to a comment.
+
+        Args:
+            comment_id: Parent comment ID.
+            first: Page size.
+            after: Cursor for pagination.
+
+        Returns:
+            Dict with comments list, pageInfo, and totalCount.
+        """
+        query = """
+        query($commentId: ID!, $first: Int, $after: ID) {
+            commentReplies(commentId: $commentId, first: $first, after: $after) {
+                comments {
+                    id
+                    eventId
+                    content
+                    commentType
+                    parentId
+                    replyCount
+                    upvotes
+                    downvotes
+                    myVote
+                    createdAt
+                    updatedAt
+                    user {
+                        id
+                        username
+                        address
+                    }
+                }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
+                totalCount
+            }
+        }
+        """
+        variables = {"commentId": comment_id, "first": first, "after": after}
+        data = self.graphql.query(query, variables)
+        return data["commentReplies"]
+
+    def create_comment(
+        self,
+        event_id: str,
+        content: str,
+        parent_id: Optional[str] = None,
+        comment_type: str = "GENERAL",
+    ) -> dict:
+        """Post a comment on an event.
+
+        Args:
+            event_id: Event UUID.
+            content: Comment text.
+            parent_id: Parent comment ID for replies (top-level only).
+            comment_type: GENERAL or REASONING.
+
+        Returns:
+            Dict with the created comment data.
+        """
+        mutation = """
+        mutation($input: CreateCommentInput!) {
+            createComment(input: $input) {
+                id
+                eventId
+                content
+                commentType
+                parentId
+                upvotes
+                downvotes
+                createdAt
+            }
+        }
+        """
+        input_data: dict = {
+            "eventId": event_id,
+            "content": content,
+            "commentType": comment_type,
+        }
+        if parent_id is not None:
+            input_data["parentId"] = parent_id
+        data = self.graphql.mutate(mutation, {"input": input_data})
+        return data["createComment"]
+
+    def update_comment(self, comment_id: str, content: str) -> dict:
+        """Edit an existing comment (own comments only).
+
+        Args:
+            comment_id: Comment UUID.
+            content: Updated text.
+
+        Returns:
+            Dict with updated comment data.
+        """
+        mutation = """
+        mutation($input: UpdateCommentInput!) {
+            updateComment(input: $input) {
+                id
+                content
+                updatedAt
+            }
+        }
+        """
+        data = self.graphql.mutate(
+            mutation, {"input": {"id": comment_id, "content": content}}
+        )
+        return data["updateComment"]
+
+    def delete_comment(self, comment_id: str) -> bool:
+        """Delete a comment (own comments only).
+
+        Args:
+            comment_id: Comment UUID.
+
+        Returns:
+            True on success.
+        """
+        mutation = """
+        mutation($id: ID!) {
+            deleteComment(id: $id)
+        }
+        """
+        data = self.graphql.mutate(mutation, {"id": comment_id})
+        return data["deleteComment"]
+
+    def vote_comment(self, comment_id: str, vote: str) -> dict:
+        """Vote on a comment.
+
+        Args:
+            comment_id: Comment UUID.
+            vote: UP, DOWN, or NONE (to remove vote).
+
+        Returns:
+            Dict with updated comment data including upvotes/downvotes.
+        """
+        mutation = """
+        mutation($commentId: ID!, $vote: VoteValue!) {
+            voteComment(commentId: $commentId, vote: $vote) {
+                id
+                upvotes
+                downvotes
+                myVote
+            }
+        }
+        """
+        data = self.graphql.mutate(
+            mutation, {"commentId": comment_id, "vote": vote}
+        )
+        return data["voteComment"]
+
+    # ==================== Leaderboard ====================
+
+    def get_leaderboard(
+        self,
+        first: int = 100,
+        after: Optional[str] = None,
+        time_range: str = "ALL_TIME",
+    ) -> dict:
+        """Get the trading volume leaderboard.
+
+        Args:
+            first: Number of entries (max 1000).
+            after: Cursor for pagination.
+            time_range: HOUR_24, DAY_7, DAY_30, or ALL_TIME.
+
+        Returns:
+            Dict with nodes (list of entries) and pageInfo.
+        """
+        query = """
+        query($first: Int, $after: Cursor, $timeRange: LeaderboardTimeRange) {
+            leaderboard(first: $first, after: $after, timeRange: $timeRange) {
+                nodes {
+                    rank
+                    volume
+                    user {
+                        id
+                        username
+                        address
+                    }
+                }
+                pageInfo {
+                    hasNextPage
+                    endCursor
+                }
+            }
+        }
+        """
+        variables = {"first": first, "after": after, "timeRange": time_range}
+        data = self.graphql.query(query, variables)
+        return data["leaderboard"]
+
+    # ==================== User Bets ====================
+
+    def create_user_bet(
+        self,
+        title: str,
+        start_date: str,
+        end_date: str,
+        image_url: str,
+        resolution_criteria: str,
+        category: str,
+        tags: Optional[list[str]] = None,
+        description: Optional[str] = None,
+    ) -> dict:
+        """Create a user bet (event + single binary Yes/No market).
+
+        Args:
+            title: Bet title (used for both event and market question).
+            start_date: When the bet starts (ISO 8601).
+            end_date: When the bet ends (ISO 8601).
+            image_url: Banner image URL.
+            resolution_criteria: How the outcome will be determined.
+            category: Category (e.g., Sports, Politics).
+            tags: Searchable tags.
+            description: Additional context.
+
+        Returns:
+            Dict with event and market data.
+        """
+        mutation = """
+        mutation($input: CreateUserBetInput!) {
+            createUserBet(input: $input) {
+                event {
+                    id
+                    slug
+                    title
+                }
+                market {
+                    id
+                    slug
+                    question
+                    outcomes {
+                        id
+                        label
+                        tokenId
+                    }
+                }
+            }
+        }
+        """
+        input_data: dict = {
+            "title": title,
+            "startDate": start_date,
+            "endDate": end_date,
+            "imageUrl": image_url,
+            "resolutionCriteria": resolution_criteria,
+            "category": category,
+            "tags": tags or [],
+        }
+        if description is not None:
+            input_data["description"] = description
+        data = self.graphql.mutate(mutation, {"input": input_data})
+        return data["createUserBet"]
 
     # ==================== Subscription Methods ====================
 
@@ -938,3 +1690,70 @@ class LumeClient:
         await self.connect_websocket()
         async for update in self.subscriptions.my_position_updates():
             yield update
+
+    async def subscribe_to_orderbook(
+        self, market_id: str, outcome_id: str
+    ) -> AsyncIterator[dict]:
+        """Subscribe to real-time order book updates.
+
+        Args:
+            market_id: Market UUID.
+            outcome_id: Outcome UUID.
+
+        Yields:
+            Dicts with type (SNAPSHOT/UPDATE), marketId, outcomeId,
+            orderBook (bids/asks), timestamp, sequence.
+        """
+        sub = """
+        subscription($marketId: ID!, $outcomeId: ID!) {
+            orderBookUpdates(marketId: $marketId, outcomeId: $outcomeId) {
+                type
+                marketId
+                outcomeId
+                orderBook {
+                    outcome { id label tokenId }
+                    bids { price shares }
+                    asks { price shares }
+                }
+                timestamp
+                sequence
+            }
+        }
+        """
+        await self.connect_websocket()
+        async for payload in self._ws_client.subscribe(
+            sub, {"marketId": market_id, "outcomeId": outcome_id}
+        ):
+            data = payload.get("data", {}).get("orderBookUpdates")
+            if data:
+                yield data
+
+    async def subscribe_to_trades(self, market_id: str) -> AsyncIterator[dict]:
+        """Subscribe to real-time trade executions in a market.
+
+        Args:
+            market_id: Market UUID.
+
+        Yields:
+            Dicts with trade data (id, price, shares, executedAt, etc.).
+        """
+        sub = """
+        subscription($marketId: ID!) {
+            tradeStream(marketId: $marketId) {
+                id
+                marketId
+                outcomeId
+                price
+                shares
+                executedAt
+                txHash
+            }
+        }
+        """
+        await self.connect_websocket()
+        async for payload in self._ws_client.subscribe(
+            sub, {"marketId": market_id}
+        ):
+            data = payload.get("data", {}).get("tradeStream")
+            if data:
+                yield data

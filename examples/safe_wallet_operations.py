@@ -22,7 +22,6 @@ SETUP
 
 import os
 import sys
-from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -52,7 +51,7 @@ WITHDRAW_AMOUNT = 0.5 # 0.5 USDC to withdraw
 
 from web3 import Web3
 
-from lume_market_maker import (
+from lume import (
     SafeWalletManager,
     SafeExecutor,
     SafeCall,
@@ -64,26 +63,16 @@ from lume_market_maker import (
     CTF_EXCHANGE_ADDRESS,
     NEGRISK_ADAPTER_ADDRESS,
     NEGRISK_EXCHANGE_ADDRESS,
+    to_atomic,
+    from_atomic,
 )
-from lume_market_maker.constants import get_config_with_env_overrides
+from lume.constants import get_config_with_env_overrides
 
 
 def print_section(title: str):
     print(f"\n{'=' * 60}")
     print(f" {title}")
     print(f"{'=' * 60}\n")
-
-
-def to_atomic(amount: float | int | str | Decimal) -> int:
-    """Convert USDC amount to atomic units (6 decimals) using Decimal arithmetic."""
-    d = Decimal(str(amount))
-    d = d.quantize(Decimal('0.000001'), rounding=ROUND_DOWN)
-    return int(d * Decimal('1000000'))
-
-
-def from_atomic(amount: int) -> Decimal:
-    """Convert atomic units to USDC amount using Decimal arithmetic."""
-    return Decimal(amount) / Decimal('1000000')
 
 
 def main():
@@ -257,7 +246,7 @@ def main():
 
     eoa_usdc = executor.get_usdc_balance(executor.account.address)
     if eoa_usdc < deposit_amount:
-        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc)} USDC")
+        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc):.6f} USDC")
         print(f"       Need at least: {DEPOSIT_AMOUNT} USDC")
         print("Exiting - please fund your EOA with USDC first.")
         sys.exit(1)
@@ -267,7 +256,7 @@ def main():
 
     # Check new balance
     safe_usdc = executor.get_usdc_balance()
-    print(f"New Safe USDC Balance: {from_atomic(safe_usdc)} USDC")
+    print(f"New Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
 
     # ==========================================================================
     # STEP 5: Split Position
@@ -300,8 +289,8 @@ def main():
                     condition_id=CONDITION_ID,
                 )
                 print(f"\nPosition Balances:")
-                print(f"  YES: {balances.yes_balance} (token ID: {balances.yes_token_id})")
-                print(f"  NO:  {balances.no_balance} (token ID: {balances.no_token_id})")
+                print(f"  YES: {from_atomic(balances.yes_balance):.6f} (token ID: {balances.yes_token_id})")
+                print(f"  NO:  {from_atomic(balances.no_balance):.6f} (token ID: {balances.no_token_id})")
             except Exception as e:
                 print(f"Could not fetch position balances: {e}")
 
@@ -338,8 +327,8 @@ def main():
                         condition_id=CONDITION_ID,
                     )
                     print(f"\nNew Position Balances:")
-                    print(f"  YES: {balances.yes_balance}")
-                    print(f"  NO:  {balances.no_balance}")
+                    print(f"  YES: {from_atomic(balances.yes_balance):.6f}")
+                    print(f"  NO:  {from_atomic(balances.no_balance):.6f}")
 
                     safe_usdc = executor.get_usdc_balance()
                     print(f"Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
