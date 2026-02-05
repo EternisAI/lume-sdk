@@ -52,7 +52,7 @@ WITHDRAW_AMOUNT = 0.5 # 0.5 USDC to withdraw
 
 from web3 import Web3
 
-from lume_market_maker import (
+from lume import (
     SafeWalletManager,
     SafeExecutor,
     SafeCall,
@@ -65,7 +65,7 @@ from lume_market_maker import (
     NEGRISK_ADAPTER_ADDRESS,
     NEGRISK_EXCHANGE_ADDRESS,
 )
-from lume_market_maker.constants import get_config_with_env_overrides
+from lume.constants import get_config_with_env_overrides
 
 
 def print_section(title: str):

@@ -12,7 +12,7 @@ class OrderAmounts:
     takerAmount: int
     price: Decimal
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             f"OrderAmounts(makerAmount={self.makerAmount}, "
             f"takerAmount={self.takerAmount}, "

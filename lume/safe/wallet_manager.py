@@ -9,7 +9,7 @@ from eth_account import Account
 from eth_account.signers.local import LocalAccount
 from web3 import Web3
 
-from lume_market_maker.constants import (
+from lume.constants import (
     SAFE_PROXY_FACTORY,
     ZERO_ADDRESS,
     get_config_with_env_overrides,

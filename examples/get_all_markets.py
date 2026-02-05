@@ -2,7 +2,7 @@
 
 import os
 
-from lume_market_maker import LumeClient
+from lume import LumeClient
 
 
 def main():

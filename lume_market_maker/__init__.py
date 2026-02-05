@@ -1,113 +1,15 @@
-"""Lume Market Maker - Python client for Lume prediction markets."""
+"""Backwards-compatibility shim. Use ``import lume`` instead."""
 
-from lume_market_maker.amount_calculator import AmountCalculator, OrderAmounts
-from lume_market_maker.client import LumeClient
-from lume_market_maker.constants import (
-    CTF_ADDRESS,
-    CTF_EXCHANGE_ADDRESS,
-    LUME_OPERATOR_ADDRESS,
-    MONAD_MAINNET_CHAIN_ID,
-    MONAD_TESTNET_CHAIN_ID,
-    NEGRISK_ADAPTER_ADDRESS,
-    NEGRISK_EXCHANGE_ADDRESS,
-    SAFE_MULTISEND,
-    SAFE_PROXY_FACTORY,
-    SAFE_SINGLETON,
-    USDC_ADDRESS,
-)
-from lume_market_maker.graphql import AuthenticatedGraphQLClient, GraphQLClient, GraphQLError
-from lume_market_maker.safe import (
-    InsufficientAllowanceError,
-    InsufficientBalanceError,
-    MarketNotResolvedError,
-    Operation,
-    PositionBalances,
-    SafeCall,
-    SafeError,
-    SafeExecutionError,
-    SafeExecutor,
-    SafeNotDeployedError,
-    SafeTransactionResult,
-    SafeWalletError,
-    SafeWalletManager,
-)
-from lume_market_maker.subscriptions import (
-    OrderData,
-    OrderUpdate,
-    OutcomeData,
-    PositionData,
-    PositionUpdate,
-    SettlementBatch,
-    SubscriptionManager,
-)
-from lume_market_maker.types import (
-    Event,
-    Market,
-    Order,
-    OrderArgs,
-    OrderBook,
-    OrderBookLevel,
-    OrderSide,
-    OrderType,
-    Outcome,
-)
-from lume_market_maker.websocket import GraphQLWebSocketClient, WebSocketError
+import warnings
 
-__version__ = "0.1.0"
-__all__ = [
-    # Calculator
-    "AmountCalculator",
-    "OrderAmounts",
-    # Client
-    "LumeClient",
-    # GraphQL
-    "AuthenticatedGraphQLClient",
-    "GraphQLClient",
-    "GraphQLError",
-    "GraphQLWebSocketClient",
-    "WebSocketError",
-    # Constants
-    "CTF_ADDRESS",
-    "CTF_EXCHANGE_ADDRESS",
-    "LUME_OPERATOR_ADDRESS",
-    "MONAD_MAINNET_CHAIN_ID",
-    "MONAD_TESTNET_CHAIN_ID",
-    "NEGRISK_ADAPTER_ADDRESS",
-    "NEGRISK_EXCHANGE_ADDRESS",
-    "SAFE_MULTISEND",
-    "SAFE_PROXY_FACTORY",
-    "SAFE_SINGLETON",
-    "USDC_ADDRESS",
-    # Safe
-    "InsufficientAllowanceError",
-    "InsufficientBalanceError",
-    "MarketNotResolvedError",
-    "Operation",
-    "PositionBalances",
-    "SafeCall",
-    "SafeError",
-    "SafeExecutionError",
-    "SafeExecutor",
-    "SafeNotDeployedError",
-    "SafeTransactionResult",
-    "SafeWalletError",
-    "SafeWalletManager",
-    # Subscriptions
-    "OrderData",
-    "OrderUpdate",
-    "OutcomeData",
-    "PositionData",
-    "PositionUpdate",
-    "SettlementBatch",
-    "SubscriptionManager",
-    # Types
-    "Event",
-    "Market",
-    "Order",
-    "OrderArgs",
-    "OrderBook",
-    "OrderBookLevel",
-    "OrderSide",
-    "OrderType",
-    "Outcome",
-]
+warnings.warn(
+    "The 'lume_market_maker' package has been renamed to 'lume'. "
+    "Update your imports: 'from lume import ...' instead of "
+    "'from lume_market_maker import ...'. "
+    "This compatibility shim will be removed in a future release.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
+from lume import *  # noqa: F401, F403
+from lume import __all__, __version__  # noqa: F811

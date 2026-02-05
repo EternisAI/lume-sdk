@@ -1,9 +1,9 @@
 """Subscription manager for real-time order and position updates."""
 
 from dataclasses import dataclass, field
-from typing import AsyncIterator, List, Optional
+from typing import AsyncIterator, Optional
 
-from lume_market_maker.websocket import GraphQLWebSocketClient
+from lume.websocket import GraphQLWebSocketClient
 
 
 @dataclass
@@ -40,7 +40,7 @@ class OrderData:
     expires_at: Optional[str] = None
     # Settlement tracking fields
     settled_shares: str = "0"
-    settlement_batches: List[SettlementBatch] = field(default_factory=list)
+    settlement_batches: list[SettlementBatch] = field(default_factory=list)
 
 
 @dataclass
@@ -190,10 +190,6 @@ class SubscriptionManager:
             GraphQLError: If subscription errors
         """
         async for payload in self.ws_client.subscribe(MY_ORDER_UPDATES_SUBSCRIPTION):
-            
-            if payload.get("data", {}) is None:
-                continue
-            
             data = payload.get("data", {}).get("myOrderUpdates", {})
             if not data:
                 continue

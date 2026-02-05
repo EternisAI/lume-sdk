@@ -5,12 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from eth_account import Account
 
-from lume_market_maker.safe.errors import (
+from lume.safe.errors import (
     InsufficientBalanceError,
     SafeNotDeployedError,
 )
-from lume_market_maker.safe.executor import SafeExecutor
-from lume_market_maker.safe.types import Operation, PositionBalances, SafeCall
+from lume.safe.executor import SafeExecutor
+from lume.safe.types import Operation, PositionBalances, SafeCall
 
 
 # Test private key (DO NOT USE IN PRODUCTION)
@@ -28,9 +28,9 @@ def test_account():
 @pytest.fixture
 def mock_dependencies():
     """Mock all external dependencies."""
-    with patch("lume_market_maker.safe.executor.Web3") as mock_web3, \
-         patch("lume_market_maker.safe.executor.EthereumClient") as mock_eth_client, \
-         patch("lume_market_maker.safe.executor.Safe") as mock_safe_cls:
+    with patch("lume.safe.executor.Web3") as mock_web3, \
+         patch("lume.safe.executor.EthereumClient") as mock_eth_client, \
+         patch("lume.safe.executor.Safe") as mock_safe_cls:
 
         # Setup Web3 mock
         mock_w3_instance = MagicMock()

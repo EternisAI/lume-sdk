@@ -15,7 +15,7 @@ If signing works but auth fails, the type hashes don't match.
 
 import pytest
 
-from lume_market_maker.websocket import GraphQLWebSocketClient, WebSocketError
+from lume.websocket import GraphQLWebSocketClient, WebSocketError
 
 
 class TestWebSocketConnection:

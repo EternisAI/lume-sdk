@@ -1,63 +1,67 @@
-# Lume Market Maker
+# Lume SDK
 
-Python SDK for interacting with Lume prediction markets. Built with EIP-712 signing and GraphQL API.
-
-## Features
-
-- Place buy and sell orders on prediction markets
-- Get order details and status
-- Fetch orderbook data
-- Cancel orders
+Python SDK for trading on [Lume](https://lume.com) prediction markets. Provides EIP-712 order signing, a GraphQL API client, real-time WebSocket subscriptions, and Safe wallet operations.
 
 ## Installation
 
-### From GitHub
+From GitHub:
 
 ```bash
-pip install git+https://github.com/EternisAI/lume-market-maker.git
+pip install git+https://github.com/EternisAI/lume.git
 ```
 
 Or with uv:
 
 ```bash
-uv pip install git+https://github.com/EternisAI/lume-market-maker.git
+uv pip install git+https://github.com/EternisAI/lume.git
 ```
 
-### From Local Directory
+From a local clone:
 
 ```bash
 pip install -e .
 ```
 
-Or with uv:
-
-```bash
-uv pip install -e .
-```
-
 ## Quick Start
 
-### Prerequisites
+```python
+from lume import LumeClient, OrderArgs, OrderSide
 
-Before using the API, you should login to the Lume platform and create a proxy wallet.
+client = LumeClient(private_key="0xYOUR_PRIVATE_KEY")
+print(f"EOA: {client.eoa_address}")
+print(f"Proxy wallet: {client.proxy_wallet}")
 
-### Setup
+# Browse events
+events = client.get_all_events(first=5, status="ACTIVE")
+for event in events:
+    print(f"{event.title} ({len(event.markets)} markets)")
 
-Set your environment variable:
+# Check the orderbook
+orderbook = client.get_orderbook(market_id="<MARKET_ID>", outcome="YES")
+print(f"Best bid: {orderbook.best_bid}  Best ask: {orderbook.best_ask}")
+print(f"Spread: {orderbook.spread}")
 
-```bash
-export PRIVATE_KEY="your_private_key_here"
+# Place an order
+order = client.create_and_place_order(OrderArgs(
+    market_id="<MARKET_ID>",
+    side=OrderSide.BUY,
+    outcome="YES",
+    price=0.50,   # $0.50 per share
+    size=10.0,    # 10 shares
+))
+print(f"Order placed: {order['id']}")
 ```
 
-### Environment selection (dev vs prod)
+## Configuration
 
-By default, the SDK uses the **dev** environment. You can switch defaults by setting:
+The SDK selects defaults based on the `LUME_ENV` environment variable:
 
-```bash
-export LUME_ENV=prod   # or dev
-```
+| Variable | Default | Description |
+|---|---|---|
+| `LUME_ENV` | `dev` | `dev` = Monad Testnet (chain_id 10143), `prod` = Monad Mainnet (chain_id 143) |
+| `PRIVATE_KEY` | -- | Your EOA private key (hex, with or without `0x` prefix) |
 
-Optional hotfix overrides (take precedence over `LUME_ENV` defaults):
+Override any default with a `LUME_*` environment variable:
 
 ```bash
 export LUME_API_URL="https://..."
@@ -67,397 +71,287 @@ export LUME_NEGRISK_EXCHANGE_ADDRESS="0x..."
 export LUME_FEE_RATE_BPS="0"
 ```
 
-### Initialize Client
+You can also pass overrides directly to the constructor:
 
 ```python
-from lume_market_maker import LumeClient
-
-client = LumeClient(private_key="your_private_key")
-
-print(f"EOA Address: {client.eoa_address}")
-print(f"Proxy Wallet: {client.proxy_wallet}")
-```
-
-## Operations
-
-### 1. Place Buy Order
-
-```python
-from lume_market_maker import LumeClient, OrderArgs, OrderSide
-
-client = LumeClient(private_key="your_private_key")
-
-# Create order arguments
-order_args = OrderArgs(
-    market_id="market_uuid",
-    side=OrderSide.BUY,
-    outcome="YES",  # Outcome label
-    price=0.50,     # 0.50 USDC per share
-    size=10.0,      # 10 shares
+client = LumeClient(
+    private_key="0x...",
+    api_url="https://custom-endpoint/query",
+    chain_id=10143,
 )
-
-# Place order
-response = client.create_and_place_order(order_args)
-print(f"Order ID: {response['id']}")
 ```
 
-### 2. Place Sell Order
+## Core Concepts
+
+### EOA wallet vs Proxy/Safe wallet
+
+Every user has two wallets:
+
+- **EOA wallet** -- derived from your private key. Used to sign EIP-712 orders off-chain.
+- **Proxy wallet (Safe)** -- a smart-contract wallet derived from your EOA. Holds collateral and conditional tokens on-chain.
+
+Orders are signed with your EOA key but settled through the proxy wallet. Call `client.update_proxy_wallet()` once to register your proxy wallet on the platform.
+
+### Off-chain orders vs on-chain operations
+
+- **Off-chain**: Order placement, cancellation, and matching happen through the GraphQL API. No gas required.
+- **On-chain**: Deposits, withdrawals, minting/redeeming complete sets, and settlement execute through the Safe wallet on Monad. Use `SafeWalletManager` and `SafeExecutor` for these operations.
+
+### 1e6 precision
+
+All prices and amounts in the API use **atomic units** with 6 decimal places:
+
+| Human value | Atomic value |
+|---|---|
+| `$0.50` | `500000` |
+| `10.0 shares` | `10000000` |
+
+`OrderArgs` accepts human-readable floats (`price=0.50`, `size=10.0`) and converts automatically. When reading API responses, use the built-in helpers or `to_atomic` / `from_atomic`:
 
 ```python
-from lume_market_maker import LumeClient, OrderArgs, OrderSide
+from lume import to_atomic, from_atomic
 
-client = LumeClient(private_key="your_private_key")
+to_atomic(1.5)        # 1500000
+from_atomic(1500000)  # Decimal('1.500000')
+```
 
-order_args = OrderArgs(
-    market_id="market_uuid",
-    side=OrderSide.SELL,
-    outcome="YES",
-    price=0.95,  # 0.95 USDC per share
-    size=2.0,    # 2 shares
+## Funding Your Account
+
+Before placing orders, your account needs collateral (USDC) in its off-chain balance. The funding flow depends on the environment:
+
+**Development (Monad Testnet):**
+
+1. Get testnet USDC to your EOA wallet (via faucet or `mintTokens` mutation in the dev backend).
+2. Deploy your Safe wallet and deposit USDC from EOA to Safe:
+
+```python
+from lume import SafeWalletManager, SafeExecutor, USDC_ADDRESS
+
+mgr = SafeWalletManager(private_key=private_key, rpc_url="https://rpc.monad.xyz")
+safe_address = mgr.create_safe_wallet()
+
+executor = SafeExecutor(
+    private_key=private_key,
+    safe_address=safe_address,
+    rpc_url="https://rpc.monad.xyz",
 )
-
-response = client.create_and_place_order(order_args)
-print(f"Order ID: {response['id']}")
+executor.deposit_funds(token_address=USDC_ADDRESS, amount=10_000_000)  # 10 USDC
 ```
 
-### 3. Place Order with Custom Expiration
+3. Register your proxy wallet: `client.update_proxy_wallet()`
+
+**Production:**
+
+Deposits are processed through the Lume web app using the Meld payment provider, which credits your off-chain balance automatically.
+
+**Checking your balance:**
 
 ```python
-import time
-from lume_market_maker import LumeClient, OrderArgs, OrderSide
-
-client = LumeClient(private_key="your_private_key")
-
-# Set expiration to 7 days from now
-expiration = int(time.time()) + (7 * 24 * 60 * 60)
-
-order_args = OrderArgs(
-    market_id="market_uuid",
-    side=OrderSide.BUY,
-    outcome="YES",
-    price=0.50,
-    size=10.0,
-    expiration=expiration,  # Unix timestamp
-)
-
-response = client.create_and_place_order(order_args)
-```
-
-### 4. Get Order by ID
-
-```python
-from lume_market_maker import LumeClient
-
-client = LumeClient(private_key="your_private_key")
-
-order = client.get_order("order_uuid")
-
-# Order fields
-print(f"Status: {order.status}")
-print(f"Side: {order.side}")
-print(f"Type: {order.type}")
-print(f"Price: {float(order.price) / 1_000_000:.6f}")
-print(f"Shares: {float(order.shares) / 1_000_000:.2f}")
-print(f"Filled Shares: {float(order.filled_shares) / 1_000_000:.2f}")
-print(f"Created At: {order.created_at}")
-print(f"Expires At: {order.expires_at}")
-```
-
-### 5. Get Market Information
-
-```python
-from lume_market_maker import LumeClient
-
-client = LumeClient(private_key="your_private_key")
-
-market = client.get_market("market_uuid")
-
-print(f"Market ID: {market.id}")
-for outcome in market.outcomes:
-    print(f"  {outcome.label}: {outcome.id} (token: {outcome.token_id})")
-```
-
-### 6. Get Orderbook
-
-```python
-from lume_market_maker import LumeClient
-
-client = LumeClient(private_key="your_private_key")
-
-# Fetch orderbook
-orderbook = client.get_orderbook(
-    market_id="market_uuid",
-    outcome="YES"  # Outcome label
-)
-
-print(f"Outcome: {orderbook.outcome.label}")
-
-# Display bids
-print("\nBIDS")
-for bid in orderbook.bids[:10]:
-    price = float(bid.price) / 1_000_000
-    shares = float(bid.shares) / 1_000_000
-    print(f"  ${price:.6f} - {shares:.2f} shares")
-
-# Display asks
-print("\nASKS")
-for ask in orderbook.asks[:10]:
-    price = float(ask.price) / 1_000_000
-    shares = float(ask.shares) / 1_000_000
-    print(f"  ${price:.6f} - {shares:.2f} shares")
-```
-
-### 7. Cancel Order
-
-```python
-from lume_market_maker import LumeClient
-
-client = LumeClient(private_key="your_private_key")
-
-response = client.cancel_order("order_uuid")
-
-print(f"Order ID: {response['id']}")
-print(f"Status: {response['status']}")
-```
-
-## Complete Example
-
-```python
-import os
-from lume_market_maker import LumeClient, OrderArgs, OrderSide
-
-# Initialize client
-private_key = os.getenv("PRIVATE_KEY")
-market_id = os.getenv("MARKET_ID")
-
-client = LumeClient(private_key=private_key)
-
-print(f"EOA Address: {client.eoa_address}")
-print(f"Proxy Wallet: {client.proxy_wallet}")
-
-# Create and place order
-order_args = OrderArgs(
-    market_id=market_id,
-    side=OrderSide.BUY,
-    outcome="YES",
-    price=0.50,
-    size=10.0,
-)
-
-# Print order details before placing
-order_args.print_order()
-
-# Place order
-response = client.create_and_place_order(order_args)
-order_id = response['id']
-print(f"\nOrder placed: {order_id}")
-
-# Get order details
-order = client.get_order(order_id)
-print(f"Order status: {order.status}")
-print(f"Filled: {float(order.filled_shares) / 1_000_000:.2f} shares")
-
-# Get orderbook
-orderbook = client.get_orderbook(market_id, "YES")
-print(f"\nOrderbook has {len(orderbook.bids)} bids and {len(orderbook.asks)} asks")
-
-# Cancel order if needed
-# cancel_response = client.cancel_order(order_id)
-# print(f"Order cancelled: {cancel_response['status']}")
+balance = client.get_balance()
+print(f"Available: {balance['available']}")
+print(f"Locked:    {balance['locked']}")
 ```
 
 ## API Reference
 
-### LumeClient
+### Account & Balance
 
-#### Constructor
+| Method | Description |
+|---|---|
+| `get_me() -> dict` | Get the authenticated user's profile. |
+| `get_user(address=None, username=None) -> dict` | Look up a user by address or username. |
+| `get_balance() -> dict` | Get collateral balance (available, locked). |
+| `update_proxy_wallet() -> bool` | Register or update the proxy wallet for your EOA. |
+| `update_username(username: str) -> bool` | Set or change your username. |
+
+### Market Discovery
+
+| Method | Description |
+|---|---|
+| `get_all_events(first=None, after=None, category=None, tags=None, status=None) -> list[Event]` | List events with optional filters. |
+| `get_event(event_id: str) -> dict` | Get a single event by ID. |
+| `get_event_by_slug(slug: str) -> dict` | Get a single event by URL slug. |
+| `get_all_markets(event_id=None, status=None) -> list[Market]` | List markets with optional filters. |
+| `get_market(market_id: str) -> Market` | Get market details and outcomes. |
+| `get_orderbook(market_id: str, outcome: str) -> OrderBook` | Get bids/asks for one outcome. |
+| `get_orderbooks(market_id: str) -> list[OrderBook]` | Get order books for all outcomes in a market. |
+| `get_price_history(market_id, outcome_id, interval, start_date, end_date) -> list[dict]` | OHLCV candles for charting. |
+
+### Trading
+
+| Method | Description |
+|---|---|
+| `create_and_place_order(order_args, order_type=OrderType.LIMIT, nonce=0) -> dict` | Build, sign, and submit an order in one call. |
+| `get_order(order_id: str) -> Order` | Fetch a single order by ID. |
+| `get_my_orders(market_id, status=None, first=20, after=None) -> dict` | List your orders for a market. |
+| `cancel_order(order_id: str) -> dict` | Cancel a single order. |
+| `cancel_my_orders_by_market(market_id: str) -> dict` | Cancel all your open orders in a market. |
+| `cancel_my_orders_by_event(event_id: str) -> dict` | Cancel all your open orders across an event. |
+
+### Positions
+
+| Method | Description |
+|---|---|
+| `get_my_positions(market_id, first=20, after=None) -> dict` | List your positions in a market. |
+| `mint_complete_set(market_id: str, shares: str) -> bool` | Mint one share of every outcome by locking collateral. |
+| `redeem_complete_set(market_id: str, shares: str) -> dict` | Burn one share of every outcome to unlock collateral. |
+
+### Trades
+
+| Method | Description |
+|---|---|
+| `get_trades(market_id, outcome_id=None, first=100, after=None) -> dict` | Get executed trades for a market. |
+
+### Comments
+
+| Method | Description |
+|---|---|
+| `create_comment(event_id, content, parent_id=None, comment_type="GENERAL") -> dict` | Post a comment on an event. |
+| `update_comment(comment_id: str, content: str) -> dict` | Edit your comment. |
+| `delete_comment(comment_id: str) -> bool` | Delete your comment. |
+| `vote_comment(comment_id: str, vote: str) -> dict` | Vote UP, DOWN, or NONE on a comment. |
+| `get_comment_replies(comment_id, first=20, after=None) -> dict` | Get replies to a comment. |
+
+### Leaderboard
+
+| Method | Description |
+|---|---|
+| `get_leaderboard(first=100, after=None, time_range="ALL_TIME") -> dict` | Get the trading volume leaderboard. |
+
+### User Bets
+
+| Method | Description |
+|---|---|
+| `create_user_bet(title, start_date, end_date, image_url, resolution_criteria, category, tags=None, description=None) -> dict` | Create a user-submitted event with a binary Yes/No market. |
+
+### Real-time Subscriptions
+
+All subscription methods are async generators. Call `await client.connect_websocket()` first, or let the methods auto-connect.
+
+| Method | Description |
+|---|---|
+| `subscribe_to_order_updates() -> AsyncIterator[OrderUpdate]` | Stream your order changes (INSERT, UPDATE, DELETE, SETTLEMENT). |
+| `subscribe_to_position_updates() -> AsyncIterator[PositionUpdate]` | Stream your position changes. |
+| `subscribe_to_orderbook(market_id, outcome_id) -> AsyncIterator[dict]` | Stream order book snapshots and deltas. |
+| `subscribe_to_trades(market_id) -> AsyncIterator[dict]` | Stream trade executions. |
 
 ```python
-LumeClient(
-    private_key: str,
-    api_url: Optional[str] = None,
-    chain_id: Optional[int] = None,
-    fee_rate_bps: Optional[int] = None,
-    proxy_wallet: Optional[str] = None,
-    signature_type: int = SIGNATURE_TYPE_POLY_GNOSIS_SAFE,
-    ctf_exchange_address: Optional[str] = None,
-    negrisk_exchange_address: Optional[str] = None,
-)
+import asyncio
+from lume import LumeClient
+
+async def main():
+    client = LumeClient(private_key="0x...")
+    async for update in client.subscribe_to_order_updates():
+        print(f"[{update.type}] Order {update.order.id}: {update.order.status}")
+
+asyncio.run(main())
 ```
 
-**Parameters:**
+### Safe Wallet
 
-- `private_key`: Private key for signing orders (hex string with or without 0x prefix)
-- `api_url`: GraphQL API endpoint URL (default: from selected env config)
-- `chain_id`: Chain ID for the network (default: from selected env config)
-- `fee_rate_bps`: Fee rate in basis points (default: from selected env config)
-- `proxy_wallet`: Optional proxy wallet address (if None, fetched from API)
-- `signature_type`: Signature type (0=EOA, 1=POLY_PROXY, 2=POLY_GNOSIS_SAFE)
-- `ctf_exchange_address`: Optional override for CTF exchange address
-- `negrisk_exchange_address`: Optional override for NegRisk exchange address
+For on-chain operations (deposits, withdrawals, approvals, minting, redemption), use:
 
-#### Methods
+- **`SafeWalletManager`** -- Deploy and manage your Safe proxy wallet.
+- **`SafeExecutor`** -- Execute batched on-chain transactions through the Safe.
 
-##### `create_and_place_order(order_args, order_type=OrderType.LIMIT, nonce=0) -> dict`
+See [`examples/safe_wallet_operations.py`](examples/safe_wallet_operations.py) and [`examples/safe_executor.py`](examples/safe_executor.py) for usage.
 
-Create, sign, and place an order.
+## Type Helpers
 
-**Returns:** `{"id": "order_uuid"}`
+### Order
 
-##### `get_order(order_id: str) -> Order`
+| Property | Type | Description |
+|---|---|---|
+| `price_decimal` | `Decimal` | Price in human units (atomic / 1e6). |
+| `shares_decimal` | `Decimal` | Total shares in human units. |
+| `filled_shares_decimal` | `Decimal` | Filled shares in human units. |
+| `fill_percentage` | `float` | Percentage filled (0.0 -- 100.0). |
+| `is_filled` | `bool` | True when status is `FILLED`. |
+| `is_open` | `bool` | True when status is `OPEN` or `PARTIALLY_FILLED`. |
 
-Get order details by ID.
+### OrderBook
 
-**Returns:** `Order` object with all order fields
+| Property | Type | Description |
+|---|---|---|
+| `best_bid` | `OrderBookLevel \| None` | Highest bid level. |
+| `best_ask` | `OrderBookLevel \| None` | Lowest ask level. |
+| `spread` | `Decimal \| None` | Ask - Bid in human units. |
+| `mid_price` | `Decimal \| None` | (Ask + Bid) / 2 in human units. |
 
-##### `get_market(market_id: str) -> Market`
+### OrderBookLevel
 
-Get market information including outcomes.
+| Property | Type | Description |
+|---|---|---|
+| `price_decimal` | `Decimal` | Price in human units. |
+| `shares_decimal` | `Decimal` | Shares in human units. |
 
-**Returns:** `Market` object with outcomes list
-
-##### `get_orderbook(market_id: str, outcome: str) -> OrderBook`
-
-Get orderbook for a specific market outcome.
-
-**Parameters:**
-
-- `market_id`: Market UUID
-- `outcome`: Outcome label (e.g., "YES", "NO")
-
-**Returns:** `OrderBook` object with bids and asks
-
-##### `cancel_order(order_id: str) -> dict`
-
-Cancel an order.
-
-**Returns:** `{"id": "order_uuid", "status": "CANCELLED"}`
-
-### OrderArgs
+## Utilities
 
 ```python
-OrderArgs(
-    market_id: str,
-    side: OrderSide,
-    outcome: str,
-    price: float,
-    size: float,
-    expiration: int | None = None,
-)
+from lume import generate_wallet, to_atomic, from_atomic
+
+# Generate a fresh EOA key pair
+private_key, address = generate_wallet()
+
+# Convert between human-readable and atomic units
+to_atomic(0.50)       # 500000
+from_atomic(500000)   # Decimal('0.500000')
 ```
 
-**Parameters:**
+## Error Handling
 
-- `market_id`: Market UUID
-- `side`: `OrderSide.BUY` or `OrderSide.SELL`
-- `outcome`: Outcome label (e.g., "YES", "NO")
-- `price`: Price per share (0.01 to 0.99)
-- `size`: Number of shares
-- `expiration`: Optional unix timestamp (default: 24 hours from now)
+All SDK exceptions inherit from `LumeError`:
 
-**Methods:**
+```
+LumeError
+├── GraphQLError
+├── WebSocketError
+└── SafeError
+    ├── SafeWalletError
+    ├── SafeExecutionError
+    ├── SafeNotDeployedError
+    ├── InsufficientBalanceError
+    ├── InsufficientAllowanceError
+    └── MarketNotResolvedError
+```
 
-- `print_order()`: Print formatted order details
+```python
+from lume import LumeClient, LumeError, GraphQLError
 
-### Types
-
-#### Order
-
-Contains order details: `id`, `market_id`, `outcome_id`, `user_id`, `side`, `type`, `status`, `time_in_force`, `price`, `shares`, `filled_shares`, `collateral_locked`, `fee_amount`, `eoa_wallet`, `created_at`, `updated_at`, `expires_at`
-
-#### Market
-
-Contains: `id`, `outcomes` (list of Outcome)
-
-#### Outcome
-
-Contains: `id`, `label`, `token_id`
-
-#### OrderBook
-
-Contains: `outcome` (Outcome), `bids` (list of OrderBookLevel), `asks` (list of OrderBookLevel)
-
-#### OrderBookLevel
-
-Contains: `price`, `shares`
+try:
+    order = client.create_and_place_order(args)
+except GraphQLError as e:
+    print(f"API error: {e}")
+except LumeError as e:
+    print(f"SDK error: {e}")
+```
 
 ## Examples
 
-The `examples/` directory contains complete working examples:
+The [`examples/`](examples/) directory contains runnable scripts:
 
-- `place_buy_order.py` - Place a buy order and fetch details
-- `place_sell_order.py` - Place a sell order and fetch details
-- `get_orderbook.py` - Fetch and display orderbook data
-- `populate_orderbook.py` - Populate orderbook with realistic spread (market making)
+| File | Description |
+|---|---|
+| [`01_generate_wallet.py`](examples/01_generate_wallet.py) | Generate a new wallet key pair. |
+| [`02_setup_account.py`](examples/02_setup_account.py) | Register proxy wallet and set username. |
+| [`get_all_markets.py`](examples/get_all_markets.py) | List all active markets. |
+| [`get_market.py`](examples/get_market.py) | Fetch a single market with outcomes. |
+| [`get_orderbook.py`](examples/get_orderbook.py) | Display the order book for an outcome. |
+| [`place_buy_order.py`](examples/place_buy_order.py) | Place a buy order. |
+| [`place_sell_order.py`](examples/place_sell_order.py) | Place a sell order. |
+| [`populate_orderbook.py`](examples/populate_orderbook.py) | Populate an orderbook with a realistic spread. |
+| [`populate_all_markets.py`](examples/populate_all_markets.py) | Populate orderbooks across all markets. |
+| [`market_maker.py`](examples/market_maker.py) | Simple market-making bot. |
+| [`subscribe_orders.py`](examples/subscribe_orders.py) | Stream real-time order updates. |
+| [`safe_wallet_operations.py`](examples/safe_wallet_operations.py) | Deploy and fund a Safe wallet. |
+| [`safe_executor.py`](examples/safe_executor.py) | Execute on-chain operations via Safe. |
 
-Run examples with:
-
-```bash
-export PRIVATE_KEY="your_private_key"
-export MARKET_ID="your_market_id"
-
-uv run examples/place_buy_order.py
-uv run examples/place_sell_order.py
-uv run examples/get_orderbook.py
-```
-
-### Market Making Example
-
-The `populate_orderbook.py` script creates multiple orders at different price levels to simulate a real orderbook:
+Run any example with:
 
 ```bash
-# Test in dry-run mode first
-export PRIVATE_KEY="your_private_key"
-export MARKET_ID="your_market_id"
-export INITIAL_YES_PRICE="0.55"
-export TOTAL_CAPITAL="1000"
-export TOTAL_YES_SHARES="1000"
-
-uv run examples/populate_orderbook.py
-
-# Then place real orders
-export DRY_RUN="false"
-uv run examples/populate_orderbook.py
+export PRIVATE_KEY="0x..."
+uv run examples/get_all_markets.py
 ```
-
-See [`examples/ORDERBOOK_POPULATION.md`](examples/ORDERBOOK_POPULATION.md) for detailed documentation.
-
-## Decimal Precision
-
-All prices and sizes are internally converted to 6 decimal precision (1e6):
-
-- **Input:** User provides decimal values (e.g., `price=0.50`, `size=10.0`)
-- **Internal:** Multiplied by 1,000,000 for API (e.g., `500000`, `10000000`)
-- **Output:** API returns strings with 1e6 precision, divide by 1,000,000 to display
-
-Example:
-
-```python
-# Input
-order_args = OrderArgs(price=0.50, size=10.0, ...)
-
-# What gets sent to API
-{
-    "price": "500000",      # 0.50 * 1,000,000
-    "shares": "10000000"    # 10.0 * 1,000,000
-}
-
-# Display from API response
-order = client.get_order(order_id)
-price = float(order.price) / 1_000_000  # "500000" -> 0.50
-shares = float(order.shares) / 1_000_000  # "10000000" -> 10.0
-```
-
-## Network Configuration
-
-**Default Network (LUME_ENV=dev):**
-
-- Chain ID: 10143
-- CTF Exchange Address: `0x4fEa4E2B6B90f8940ff9A5C7dd75c1299584522D`
-- NegRisk Exchange Address: `0x2cCE4F55DAcab307b48D4d8C1139F1425cCF6759`
-- API URL: `https://server-graphql-dev.up.railway.app/query`
-
-To use production defaults, set `LUME_ENV=prod` (and/or the `LUME_*` overrides above).
 
 ## License
 

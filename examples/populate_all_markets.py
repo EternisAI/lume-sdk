@@ -2,7 +2,7 @@ import os
 import time
 from typing import List, Tuple
 
-from lume_market_maker import LumeClient, OrderArgs, OrderSide
+from lume import LumeClient, OrderArgs, OrderSide
 
 
 def calculate_orderbook_levels(
@@ -151,7 +151,7 @@ def main():
     dry_run = os.getenv("DRY_RUN", "false").lower() == "true"
 
     print("=" * 80)
-    print("Lume Market Maker - Populate All Markets (Collateral Only)")
+    print("Lume - Populate All Markets (Collateral Only)")
     print("=" * 80)
     print(f"\nStrategy: BUY YES + BUY NO (collateral only, no shares needed)")
     print(f"  - BUY YES creates YES bids")

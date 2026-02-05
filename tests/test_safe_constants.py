@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from lume_market_maker.constants import (
+from lume.constants import (
     DEV_CONFIG,
     MONAD_MAINNET_CHAIN_ID,
     MONAD_TESTNET_CHAIN_ID,
@@ -230,7 +230,7 @@ class TestLegacyExports:
 
     def test_legacy_exports_available(self):
         """Test legacy constants are exported from the module."""
-        from lume_market_maker.constants import (
+        from lume.constants import (
             CTF_ADDRESS,
             CTF_EXCHANGE_ADDRESS,
             SAFE_MULTISEND,

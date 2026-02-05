@@ -2,7 +2,7 @@
 
 import pytest
 
-from lume_market_maker.safe.types import (
+from lume.safe.types import (
     Operation,
     PositionBalances,
     SafeCall,

@@ -4,7 +4,7 @@ import os
 import time
 from typing import List, Tuple
 
-from lume_market_maker import LumeClient, OrderArgs, OrderSide
+from lume import LumeClient, OrderArgs, OrderSide
 
 
 def calculate_orderbook_levels(
@@ -233,7 +233,7 @@ def main():
     initial_no_price = 1.0 - initial_yes_price
 
     print("\n" + "=" * 60)
-    print("Lume Market Maker - Orderbook Population")
+    print("Lume - Orderbook Population")
     print("=" * 60)
     print(f"\nConfiguration:")
     print(f"  Market ID: {market_id}")

@@ -2,7 +2,7 @@
 
 import pytest
 
-from lume_market_maker.safe.errors import (
+from lume.safe.errors import (
     InsufficientAllowanceError,
     InsufficientBalanceError,
     MarketNotResolvedError,

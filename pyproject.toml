@@ -1,9 +1,19 @@
 [project]
-name = "lume-market-maker"
+name = "lume"
 version = "0.1.0"
 description = "Python SDK for Lume prediction markets"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 dependencies = [
     "web3>=7.0.0",
     "eth-account>=0.13.0",
@@ -13,6 +23,10 @@ dependencies = [
     "safe-eth-py>=6.0.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/EternisAI/lume"
+Repository = "https://github.com/EternisAI/lume"
+
 [project.optional-dependencies]
 test = [
     "pytest>=8.0.0",
@@ -20,6 +34,9 @@ test = [
     "psycopg[binary]>=3.1.0",
     "httpx>=0.27.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["lume*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

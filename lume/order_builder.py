@@ -1,12 +1,12 @@
-"""Order builder and signer for Lume Market Maker."""
+"""Order builder and signer for Lume."""
 
 import time
 
 from eth_account import Account
 from eth_account.signers.local import LocalAccount
 
-from lume_market_maker.amount_calculator import AmountCalculator
-from lume_market_maker.constants import (
+from lume.amount_calculator import AmountCalculator
+from lume.constants import (
     DEFAULT_CHAIN_ID,
     DEFAULT_FEE_RATE_BPS,
     DOMAIN_NAME,
@@ -14,7 +14,7 @@ from lume_market_maker.constants import (
     SIGNATURE_TYPE_POLY_GNOSIS_SAFE,
     ZERO_ADDRESS,
 )
-from lume_market_maker.types import OrderArgs, OrderSide, SignedOrder
+from lume.types import OrderArgs, OrderSide, SignedOrder
 
 
 class OrderBuilder:

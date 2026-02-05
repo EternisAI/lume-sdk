@@ -8,21 +8,21 @@ import pytest
 
 
 class TestSafeSubpackageImports:
-    """Tests for imports from lume_market_maker.safe."""
+    """Tests for imports from lume.safe."""
 
     def test_import_safe_executor(self):
         """Test SafeExecutor can be imported."""
-        from lume_market_maker.safe import SafeExecutor
+        from lume.safe import SafeExecutor
         assert SafeExecutor is not None
 
     def test_import_safe_wallet_manager(self):
         """Test SafeWalletManager can be imported."""
-        from lume_market_maker.safe import SafeWalletManager
+        from lume.safe import SafeWalletManager
         assert SafeWalletManager is not None
 
     def test_import_types(self):
         """Test all type classes can be imported."""
-        from lume_market_maker.safe import (
+        from lume.safe import (
             Operation,
             PositionBalances,
             SafeCall,
@@ -35,7 +35,7 @@ class TestSafeSubpackageImports:
 
     def test_import_errors(self):
         """Test all error classes can be imported."""
-        from lume_market_maker.safe import (
+        from lume.safe import (
             InsufficientAllowanceError,
             InsufficientBalanceError,
             MarketNotResolvedError,
@@ -54,21 +54,21 @@ class TestSafeSubpackageImports:
 
 
 class TestMainPackageImports:
-    """Tests for imports from lume_market_maker main package."""
+    """Tests for imports from lume main package."""
 
     def test_import_safe_executor_from_main(self):
         """Test SafeExecutor can be imported from main package."""
-        from lume_market_maker import SafeExecutor
+        from lume import SafeExecutor
         assert SafeExecutor is not None
 
     def test_import_safe_wallet_manager_from_main(self):
         """Test SafeWalletManager can be imported from main package."""
-        from lume_market_maker import SafeWalletManager
+        from lume import SafeWalletManager
         assert SafeWalletManager is not None
 
     def test_import_types_from_main(self):
         """Test all type classes can be imported from main package."""
-        from lume_market_maker import (
+        from lume import (
             Operation,
             PositionBalances,
             SafeCall,
@@ -81,7 +81,7 @@ class TestMainPackageImports:
 
     def test_import_errors_from_main(self):
         """Test all error classes can be imported from main package."""
-        from lume_market_maker import (
+        from lume import (
             InsufficientAllowanceError,
             InsufficientBalanceError,
             MarketNotResolvedError,
@@ -100,7 +100,7 @@ class TestMainPackageImports:
 
     def test_import_safe_constants_from_main(self):
         """Test Safe-related constants can be imported from main package."""
-        from lume_market_maker import (
+        from lume import (
             CTF_ADDRESS,
             SAFE_MULTISEND,
             SAFE_PROXY_FACTORY,
@@ -119,7 +119,7 @@ class TestAllExports:
 
     def test_safe_subpackage_all(self):
         """Test safe subpackage __all__ contains expected exports."""
-        from lume_market_maker import safe
+        from lume import safe
 
         expected_exports = [
             "SafeExecutor",
@@ -142,7 +142,7 @@ class TestAllExports:
 
     def test_main_package_all_contains_safe_exports(self):
         """Test main package __all__ contains Safe exports."""
-        import lume_market_maker
+        import lume
 
         safe_exports = [
             "SafeExecutor",
@@ -166,8 +166,8 @@ class TestAllExports:
         ]
 
         for export in safe_exports:
-            assert export in lume_market_maker.__all__, (
-                f"{export} should be in lume_market_maker.__all__"
+            assert export in lume.__all__, (
+                f"{export} should be in lume.__all__"
             )
 
 
@@ -178,7 +178,7 @@ class TestImportedClassesAreCorrect:
         """Test Operation is an IntEnum."""
         from enum import IntEnum
 
-        from lume_market_maker.safe import Operation
+        from lume.safe import Operation
 
         assert issubclass(Operation, IntEnum)
 
@@ -186,7 +186,7 @@ class TestImportedClassesAreCorrect:
         """Test SafeCall is a dataclass."""
         from dataclasses import fields
 
-        from lume_market_maker.safe import SafeCall
+        from lume.safe import SafeCall
 
         # dataclasses have __dataclass_fields__
         assert hasattr(SafeCall, "__dataclass_fields__")
@@ -198,7 +198,7 @@ class TestImportedClassesAreCorrect:
 
     def test_errors_are_exceptions(self):
         """Test all error classes are exceptions."""
-        from lume_market_maker.safe import (
+        from lume.safe import (
             InsufficientAllowanceError,
             InsufficientBalanceError,
             MarketNotResolvedError,

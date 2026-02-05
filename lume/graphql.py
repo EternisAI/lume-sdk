@@ -8,11 +8,7 @@ from typing import Any, Optional
 import requests
 from eth_account import Account
 
-
-class GraphQLError(Exception):
-    """GraphQL error."""
-
-    pass
+from lume.exceptions import GraphQLError
 
 
 @dataclass
@@ -69,14 +65,11 @@ class GraphQLClient:
                 headers=headers,
                 timeout=self.timeout
             )
-            # Try to get error details before raising
             if not response.ok:
-                error_body = response.text
-                raise GraphQLError(f"HTTP {response.status_code}: {error_body}")
-            response.raise_for_status()
+                raise GraphQLError(f"HTTP {response.status_code}: {response.text}")
+        except GraphQLError:
+            raise
         except requests.exceptions.RequestException as e:
-            if isinstance(e, requests.exceptions.HTTPError):
-                raise  # Re-raise if we already handled it above
             raise GraphQLError(f"Request failed: {e}") from e
 
         try:
@@ -140,8 +133,6 @@ class AuthenticatedGraphQLClient(GraphQLClient):
         """
         super().__init__(api_url, timeout)
         self.account = account
-        self._cached_auth: Optional[dict[str, str]] = None
-        self._auth_expires_at: float = 0
 
     def _request_challenge(self) -> WalletAuthChallenge:
         """Request authentication challenge from server."""
@@ -234,28 +225,20 @@ class AuthenticatedGraphQLClient(GraphQLClient):
         return signature, timestamp
 
     def _get_auth_headers(self) -> dict[str, str]:
-        """Get wallet authentication headers, refreshing if needed."""
-        # Check if cached auth is still valid (with 30s buffer)
-        if self._cached_auth and time.time() < self._auth_expires_at - 30:
-            return self._cached_auth
+        """Get fresh wallet authentication headers.
 
-        # Request new challenge and sign it
+        The backend consumes each nonce on first use, so we must
+        request a new challenge for every API call.
+        """
         challenge = self._request_challenge()
         signature, timestamp = self._sign_challenge(challenge)
 
-        self._cached_auth = {
+        return {
             self.HEADER_WALLET_ADDRESS: self.account.address,
             self.HEADER_WALLET_NONCE: challenge.nonce,
             self.HEADER_WALLET_TIMESTAMP: str(timestamp),
             self.HEADER_WALLET_SIGNATURE: signature,
         }
-
-        # Parse expires_at and cache expiry time
-        # The nonce expires at a certain time, use that minus buffer
-        # For now, use a 4-minute window (timestamp tolerance is 5 min)
-        self._auth_expires_at = timestamp + 4 * 60
-
-        return self._cached_auth
 
     def _get_headers(self) -> dict[str, str]:
         """Get headers including wallet auth."""
@@ -263,7 +246,3 @@ class AuthenticatedGraphQLClient(GraphQLClient):
         headers.update(self._get_auth_headers())
         return headers
 
-    def clear_auth_cache(self) -> None:
-        """Clear cached authentication, forcing re-authentication on next request."""
-        self._cached_auth = None
-        self._auth_expires_at = 0
