@@ -134,8 +134,10 @@ class LumeClient:
 
         try:
             data = self.graphql.query(query, variables)
-            proxy = data["user"]["proxyWalletAddress"]
-            return proxy
+            user = data.get("user")
+            if user is None:
+                return ""
+            return user.get("proxyWalletAddress") or ""
         except (KeyError, TypeError) as e:
             raise GraphQLError(
                 f"Failed to parse proxy wallet from response: {e}"
