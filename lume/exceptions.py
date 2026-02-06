@@ -6,6 +6,7 @@ Hierarchy::
 
     LumeError
     ├── GraphQLError
+    │   └── AgentRegistrationError
     ├── WebSocketError
     └── SafeError
         ├── SafeWalletError

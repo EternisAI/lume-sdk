@@ -1,5 +1,11 @@
 """Lume - Python SDK for Lume prediction markets."""
 
+from lume.agent import (
+    AgentClient,
+    AgentInfo,
+    AgentRegistrationError,
+    create_agent_from_env,
+)
 from lume.amount_calculator import AmountCalculator, OrderAmounts
 from lume.client import LumeClient
 from lume.constants import (
@@ -48,6 +54,8 @@ from lume.subscriptions import (
 from lume.types import (
     Event,
     Market,
+    OnboardingStatus,
+    OnboardingStep,
     Order,
     OrderArgs,
     OrderBook,
@@ -55,12 +63,18 @@ from lume.types import (
     OrderSide,
     OrderType,
     Outcome,
+    RelayResponse,
 )
 from lume.utils import from_atomic, generate_wallet, to_atomic
 from lume.websocket import GraphQLWebSocketClient
 
 __version__ = "0.1.0"
 __all__ = [
+    # Agent
+    "AgentClient",
+    "AgentInfo",
+    "AgentRegistrationError",
+    "create_agent_from_env",
     # Calculator
     "AmountCalculator",
     "OrderAmounts",
@@ -115,6 +129,8 @@ __all__ = [
     # Types
     "Event",
     "Market",
+    "OnboardingStatus",
+    "OnboardingStep",
     "Order",
     "OrderArgs",
     "OrderBook",
@@ -122,4 +138,5 @@ __all__ = [
     "OrderSide",
     "OrderType",
     "Outcome",
+    "RelayResponse",
 ]

@@ -7,6 +7,45 @@ from decimal import Decimal
 from enum import Enum
 
 
+class OnboardingStep(str, Enum):
+    """Wallet user onboarding step."""
+
+    SAFE_DEPLOYMENT = "SAFE_DEPLOYMENT"
+    CONTRACT_APPROVALS = "CONTRACT_APPROVALS"
+    RELAY_FEE_PAYMENT = "RELAY_FEE_PAYMENT"
+
+
+@dataclass
+class OnboardingStatus:
+    """Wallet user onboarding status for relay activation."""
+
+    safe_deployed: bool
+    approvals_completed: bool
+    relay_fee_paid: bool
+    is_fully_onboarded: bool
+    next_step: OnboardingStep | None = None
+
+    def __repr__(self) -> str:
+        if self.is_fully_onboarded:
+            return "OnboardingStatus(fully_onboarded=True)"
+        return f"OnboardingStatus(next_step={self.next_step!r})"
+
+
+@dataclass
+class RelayResponse:
+    """Response from relaying a transaction."""
+
+    success: bool
+    tx_hash: str | None = None
+    message: str | None = None
+    error: str | None = None
+
+    def __repr__(self) -> str:
+        if self.success:
+            return f"RelayResponse(success=True, tx_hash={self.tx_hash!r})"
+        return f"RelayResponse(success=False, error={self.error!r})"
+
+
 class OrderSide(str, Enum):
     """Order side enum."""
 

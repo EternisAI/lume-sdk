@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """
-Safe Wallet Operations - Full Flow
-==================================
+Safe Wallet Operations - Gasless Relay Flow
+============================================
 
-This example executes a full flow for Lume trading:
-1. Create/get Safe wallet
-2. Batch approve all required tokens
-3. Deposit USDC into Safe
-4. Split USDC into YES/NO tokens
-5. Merge YES/NO tokens back to USDC
-6. Withdraw USDC from Safe
+This example executes the full onboarding + trading flow for wallet-auth users:
+1. Register wallet user (deploy Safe + batch approvals via relay - gasless)
+2. Check onboarding status
+3. Deposit USDC into Safe from EOA (only step requiring gas)
+4. Pay 1 USDC relay fee (gasless)
+5. Split USDC into YES/NO tokens (gasless via relay)
+6. Merge YES/NO tokens back to USDC (gasless via relay)
+
+Steps 1, 4-6 are gasless -- executed via the relay server.
+Only step 3 (deposit from EOA) requires gas.
 
 SETUP
 -----
@@ -40,10 +43,9 @@ RPC_URL = os.getenv("RPC_URL", "https://testnet-rpc.monad.xyz")
 CONDITION_ID = os.getenv("CONDITION_ID", "")
 
 # Amounts (in USDC with 6 decimals)
-DEPOSIT_AMOUNT = 1.0  # 1 USDC
+DEPOSIT_AMOUNT = 2.0  # 2 USDC (1 for relay fee + 1 for trading)
 SPLIT_AMOUNT = 0.5    # 0.5 USDC to split
 MERGE_AMOUNT = 0.25   # 0.25 USDC worth to merge
-WITHDRAW_AMOUNT = 0.5 # 0.5 USDC to withdraw
 
 # =============================================================================
 # IMPORTS
@@ -52,21 +54,23 @@ WITHDRAW_AMOUNT = 0.5 # 0.5 USDC to withdraw
 from web3 import Web3
 
 from lume import (
-    SafeWalletManager,
-    SafeExecutor,
+    AgentClient,
     SafeCall,
+    SafeWalletManager,
     Operation,
-    SafeNotDeployedError,
-    InsufficientBalanceError,
     CTF_ADDRESS,
     USDC_ADDRESS,
     CTF_EXCHANGE_ADDRESS,
+    LUME_OPERATOR_ADDRESS,
     NEGRISK_ADAPTER_ADDRESS,
     NEGRISK_EXCHANGE_ADDRESS,
+    SAFE_MULTISEND,
+    SAFE_PROXY_FACTORY,
     to_atomic,
     from_atomic,
 )
-from lume.constants import get_config_with_env_overrides
+from lume.constants import ZERO_ADDRESS, get_config_with_env_overrides
+from lume.safe.wallet_manager import SAFE_PROXY_FACTORY_ABI
 
 
 def print_section(title: str):
@@ -74,6 +78,189 @@ def print_section(title: str):
     print(f" {title}")
     print(f"{'=' * 60}\n")
 
+
+# =============================================================================
+# CALLDATA BUILDERS
+# =============================================================================
+
+# Minimal ABIs for encoding calldata
+ERC20_APPROVE_ABI = [{
+    "name": "approve",
+    "type": "function",
+    "inputs": [
+        {"name": "spender", "type": "address"},
+        {"name": "amount", "type": "uint256"}
+    ],
+    "outputs": [{"type": "bool"}]
+}]
+
+ERC20_TRANSFER_ABI = [{
+    "name": "transfer",
+    "type": "function",
+    "inputs": [
+        {"name": "to", "type": "address"},
+        {"name": "amount", "type": "uint256"}
+    ],
+    "outputs": [{"type": "bool"}]
+}]
+
+ERC1155_APPROVAL_ABI = [{
+    "name": "setApprovalForAll",
+    "type": "function",
+    "inputs": [
+        {"name": "operator", "type": "address"},
+        {"name": "approved", "type": "bool"}
+    ],
+    "outputs": []
+}]
+
+MULTISEND_ABI = [{
+    "name": "multiSend",
+    "type": "function",
+    "inputs": [
+        {"name": "transactions", "type": "bytes"}
+    ],
+    "outputs": []
+}]
+
+MAX_UINT256 = 2**256 - 1
+
+
+def build_safe_deploy_calldata(wallet_mgr: SafeWalletManager) -> tuple[str, str]:
+    """Build the calldata for Safe wallet deployment via relay.
+
+    Returns:
+        (target, data) tuple where target is the factory address
+        and data is the ABI-encoded createProxy calldata.
+    """
+    w3 = wallet_mgr.w3
+    factory = w3.eth.contract(
+        address=Web3.to_checksum_address(SAFE_PROXY_FACTORY),
+        abi=SAFE_PROXY_FACTORY_ABI,
+    )
+
+    # Build EIP-712 signature for createProxy
+    v, r, s = wallet_mgr._build_eip712_signature(
+        payment_token=ZERO_ADDRESS,
+        payment=0,
+        payment_receiver=ZERO_ADDRESS,
+    )
+
+    # Encode the createProxy function call
+    calldata = factory.encode_abi(
+        abi_element_identifier="createProxy",
+        args=[
+            Web3.to_checksum_address(ZERO_ADDRESS),  # paymentToken
+            0,                                         # payment
+            Web3.to_checksum_address(ZERO_ADDRESS),  # paymentReceiver
+            (v, r, s),                                 # signature
+        ],
+    )
+
+    return SAFE_PROXY_FACTORY, calldata
+
+
+def build_approvals_calldata(w3: Web3) -> tuple[str, str]:
+    """Build batched approval calldata for all 7 contracts via multiSend.
+
+    Returns:
+        (target, data) tuple where target is the multiSend address
+        and data is the ABI-encoded multiSend calldata.
+    """
+    usdc_contract = w3.eth.contract(
+        address=Web3.to_checksum_address(USDC_ADDRESS),
+        abi=ERC20_APPROVE_ABI,
+    )
+    ctf_contract = w3.eth.contract(
+        address=Web3.to_checksum_address(CTF_ADDRESS),
+        abi=ERC1155_APPROVAL_ABI,
+    )
+
+    calls: list[SafeCall] = []
+
+    # 4 USDC (ERC-20) approvals
+    usdc_spenders = [
+        ("CTF", CTF_ADDRESS),
+        ("CTF Exchange", CTF_EXCHANGE_ADDRESS),
+        ("NegRisk Exchange", NEGRISK_EXCHANGE_ADDRESS),
+        ("NegRisk Adapter", NEGRISK_ADAPTER_ADDRESS),
+    ]
+    print("  USDC (ERC-20) Approvals:")
+    for name, spender in usdc_spenders:
+        cd = usdc_contract.encode_abi(
+            abi_element_identifier="approve",
+            args=[Web3.to_checksum_address(spender), MAX_UINT256],
+        )
+        calls.append(SafeCall(
+            target=USDC_ADDRESS, value=0,
+            data=bytes.fromhex(cd[2:]), operation=Operation.CALL,
+        ))
+        print(f"    - USDC -> {name}")
+
+    # 3 CTF (ERC-1155) approvals
+    ctf_operators = [
+        ("CTF Exchange", CTF_EXCHANGE_ADDRESS),
+        ("NegRisk Exchange", NEGRISK_EXCHANGE_ADDRESS),
+        ("NegRisk Adapter", NEGRISK_ADAPTER_ADDRESS),
+    ]
+    print("  CTF (ERC-1155) Approvals:")
+    for name, operator in ctf_operators:
+        cd = ctf_contract.encode_abi(
+            abi_element_identifier="setApprovalForAll",
+            args=[Web3.to_checksum_address(operator), True],
+        )
+        calls.append(SafeCall(
+            target=CTF_ADDRESS, value=0,
+            data=bytes.fromhex(cd[2:]), operation=Operation.CALL,
+        ))
+        print(f"    - CTF -> {name}")
+
+    print(f"  Total calls in batch: {len(calls)}")
+
+    # Pack into multiSend calldata
+    packed = b""
+    for call in calls:
+        target_bytes = bytes.fromhex(call.target[2:])
+        value_bytes = call.value.to_bytes(32, "big")
+        data_len = len(call.data).to_bytes(32, "big")
+        packed += bytes([call.operation]) + target_bytes + value_bytes + data_len + call.data
+
+    multisend_contract = w3.eth.contract(
+        address=Web3.to_checksum_address(SAFE_MULTISEND),
+        abi=MULTISEND_ABI,
+    )
+    multisend_data = multisend_contract.encode_abi(
+        abi_element_identifier="multiSend",
+        args=[packed],
+    )
+
+    return SAFE_MULTISEND, multisend_data
+
+
+def build_relay_fee_calldata(w3: Web3) -> tuple[str, str]:
+    """Build USDC transfer calldata for the 1 USDC relay fee.
+
+    Returns:
+        (target, data) tuple where target is the USDC address
+        and data is the ABI-encoded transfer calldata.
+    """
+    usdc_contract = w3.eth.contract(
+        address=Web3.to_checksum_address(USDC_ADDRESS),
+        abi=ERC20_TRANSFER_ABI,
+    )
+
+    relay_fee = to_atomic(1.0)  # 1 USDC
+    calldata = usdc_contract.encode_abi(
+        abi_element_identifier="transfer",
+        args=[Web3.to_checksum_address(LUME_OPERATOR_ADDRESS), relay_fee],
+    )
+
+    return USDC_ADDRESS, calldata
+
+
+# =============================================================================
+# MAIN
+# =============================================================================
 
 def main():
     # ==========================================================================
@@ -85,7 +272,6 @@ def main():
 
     private_key = PRIVATE_KEY if PRIVATE_KEY.startswith("0x") else f"0x{PRIVATE_KEY}"
 
-    # Print config
     config = get_config_with_env_overrides()
     print_section("Configuration")
     print(f"Chain ID:              {config.chain_id}")
@@ -95,290 +281,237 @@ def main():
     print(f"CTF Exchange:          {CTF_EXCHANGE_ADDRESS}")
     print(f"NegRisk Exchange:      {NEGRISK_EXCHANGE_ADDRESS}")
     print(f"NegRisk Adapter:       {NEGRISK_ADAPTER_ADDRESS}")
+    print(f"Operator (fee recv):   {LUME_OPERATOR_ADDRESS}")
     print(f"Condition ID:          {CONDITION_ID[:20] + '...' if CONDITION_ID else 'NOT SET'}")
 
     # ==========================================================================
-    # STEP 1: Create/Get Safe Wallet
+    # Initialize SDK client (wallet-auth)
     # ==========================================================================
-    print_section("Step 1: Safe Wallet")
+    print_section("Initialize Client")
 
-    wallet_mgr = SafeWalletManager(
-        private_key=private_key,
-        rpc_url=RPC_URL,
-    )
+    client = AgentClient(private_key=private_key)
+    info = client.register()
+    print(f"EOA Address:   {client.eoa_address}")
+    print(f"User ID:       {info.user_id}")
+    print(f"Proxy Wallet:  {info.proxy_wallet_address}")
 
-    print(f"EOA Address: {wallet_mgr.account.address}")
+    # Check current onboarding status
+    status = client.get_onboarding_status()
+    if status is None:
+        print("Not a wallet user -- onboarding not required.")
+        return
 
-    safe_address = wallet_mgr.compute_safe_address()
+    print(f"\nOnboarding Status:")
+    print(f"  Safe Deployed:        {status.safe_deployed}")
+    print(f"  Approvals Completed:  {status.approvals_completed}")
+    print(f"  Relay Fee Paid:       {status.relay_fee_paid}")
+    print(f"  Fully Onboarded:      {status.is_fully_onboarded}")
+    if status.next_step:
+        print(f"  Next Step:            {status.next_step.value}")
+
+    # ==========================================================================
+    # STEP 1: Register Wallet User (Safe deploy + approvals via relay)
+    # ==========================================================================
+    if not status.safe_deployed or not status.approvals_completed:
+        print_section("Step 1: Register Wallet User (gasless)")
+        print("Deploying Safe wallet + setting up 7 contract approvals via relay...")
+
+        # Need a web3 instance to build calldata
+        w3 = Web3(Web3.HTTPProvider(RPC_URL))
+        wallet_mgr = SafeWalletManager(private_key=private_key, rpc_url=RPC_URL)
+
+        # Build Safe deployment calldata
+        safe_target, safe_data = build_safe_deploy_calldata(wallet_mgr)
+        print(f"  Safe deploy target: {safe_target}")
+
+        # Build batch approval calldata
+        approvals_target, approvals_data = build_approvals_calldata(w3)
+        print(f"  Approvals target:   {approvals_target}")
+
+        # Send via relay (gasless!)
+        print("\n  Sending to relay server...")
+        result = client.register_wallet_user(
+            safe_deploy_target=safe_target,
+            safe_deploy_data=safe_data,
+            approvals_target=approvals_target,
+            approvals_data=approvals_data,
+        )
+        print(f"  Success: {result.success}")
+        if result.tx_hash:
+            print(f"  TX Hash: {result.tx_hash}")
+        if result.error:
+            print(f"  Error:   {result.error}")
+            sys.exit(1)
+    else:
+        print_section("Step 1: Already registered (skipping)")
+
+    # ==========================================================================
+    # STEP 2: Deposit USDC into Safe from EOA (requires gas)
+    # ==========================================================================
+    print_section("Step 2: Deposit USDC from EOA to Safe")
+
+    w3 = Web3(Web3.HTTPProvider(RPC_URL))
+    safe_address = client.proxy_wallet
     print(f"Safe Address: {safe_address}")
 
-    is_deployed = wallet_mgr.is_safe_deployed(safe_address)
-    print(f"Is Deployed: {is_deployed}")
-
-    if not is_deployed:
-        print("\nDeploying Safe wallet...")
-        safe_address = wallet_mgr.create_safe_wallet()
-        print(f"Deployed Safe at: {safe_address}")
-
-    # Get Safe info
-    info = wallet_mgr.get_safe_info(safe_address)
-    print(f"\nSafe Info:")
-    print(f"  Owners: {info['owners']}")
-    print(f"  Threshold: {info['threshold']}")
-    print(f"  Nonce: {info['nonce']}")
-
-    # ==========================================================================
-    # STEP 2: Initialize Executor
-    # ==========================================================================
-    print_section("Step 2: Initialize Executor")
-
-    executor = SafeExecutor(
-        private_key=private_key,
-        safe_address=safe_address,
-        rpc_url=RPC_URL,
-    )
-
-    print(f"Executor initialized for Safe: {safe_address}")
-
-    # Check current balances
-    safe_usdc = executor.get_usdc_balance()
-    eoa_usdc = executor.get_usdc_balance(executor.account.address)
-    print(f"Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
-    print(f"EOA USDC Balance:  {from_atomic(eoa_usdc):.6f} USDC")
-
-    # ==========================================================================
-    # STEP 3: Build & Execute Batch Approvals
-    # ==========================================================================
-    print_section("Step 3: Batch Approvals")
-
-    # ERC-20 approve ABI
-    ERC20_APPROVE_ABI = [{
-        "name": "approve",
-        "type": "function",
-        "inputs": [
-            {"name": "spender", "type": "address"},
-            {"name": "amount", "type": "uint256"}
-        ],
-        "outputs": [{"type": "bool"}]
-    }]
-
-    # ERC-1155 setApprovalForAll ABI
-    ERC1155_APPROVAL_ABI = [{
-        "name": "setApprovalForAll",
-        "type": "function",
-        "inputs": [
-            {"name": "operator", "type": "address"},
-            {"name": "approved", "type": "bool"}
-        ],
-        "outputs": []
-    }]
-
-    usdc_contract = executor.w3.eth.contract(
+    usdc = w3.eth.contract(
         address=Web3.to_checksum_address(USDC_ADDRESS),
-        abi=ERC20_APPROVE_ABI
+        abi=ERC20_TRANSFER_ABI + [{
+            "name": "balanceOf",
+            "type": "function",
+            "inputs": [{"name": "account", "type": "address"}],
+            "outputs": [{"name": "", "type": "uint256"}],
+        }],
     )
 
-    ctf_contract = executor.w3.eth.contract(
-        address=Web3.to_checksum_address(CTF_ADDRESS),
-        abi=ERC1155_APPROVAL_ABI
-    )
-
-    MAX_UINT256 = 2**256 - 1
-
-    # Build all approval calls
-    calls = []
-
-    # USDC Approvals
-    usdc_approvals = [
-        ("CTF", CTF_ADDRESS),
-        ("CTF Exchange", CTF_EXCHANGE_ADDRESS),
-        ("NegRisk Exchange", NEGRISK_EXCHANGE_ADDRESS),
-        ("NegRisk Adapter", NEGRISK_ADAPTER_ADDRESS),
-    ]
-
-    print("USDC (ERC-20) Approvals:")
-    for name, spender in usdc_approvals:
-        calldata = usdc_contract.encode_abi(
-            abi_element_identifier="approve",
-            args=[Web3.to_checksum_address(spender), MAX_UINT256]
-        )
-        calls.append(SafeCall(
-            target=USDC_ADDRESS,
-            value=0,
-            data=bytes.fromhex(calldata[2:]),
-            operation=Operation.CALL,
-        ))
-        print(f"  - USDC -> {name}")
-
-    # CTF Approvals
-    ctf_approvals = [
-        ("CTF Exchange", CTF_EXCHANGE_ADDRESS),
-        ("NegRisk Exchange", NEGRISK_EXCHANGE_ADDRESS),
-        ("NegRisk Adapter", NEGRISK_ADAPTER_ADDRESS),
-    ]
-
-    print("\nCTF (ERC-1155) Approvals:")
-    for name, operator in ctf_approvals:
-        calldata = ctf_contract.encode_abi(
-            abi_element_identifier="setApprovalForAll",
-            args=[Web3.to_checksum_address(operator), True]
-        )
-        calls.append(SafeCall(
-            target=CTF_ADDRESS,
-            value=0,
-            data=bytes.fromhex(calldata[2:]),
-            operation=Operation.CALL,
-        ))
-        print(f"  - CTF -> {name}")
-
-    print(f"\nTotal calls in batch: {len(calls)}")
-    print("\nExecuting multisend transaction...")
-    tx_hash = executor.execute_multisend(calls)
-    print(f"Approval TX: {tx_hash}")
-
-    # ==========================================================================
-    # STEP 4: Deposit USDC into Safe
-    # ==========================================================================
-    print_section("Step 4: Deposit USDC")
+    eoa_balance = usdc.functions.balanceOf(client.eoa_address).call()
+    safe_balance = usdc.functions.balanceOf(Web3.to_checksum_address(safe_address)).call()
+    print(f"EOA USDC:  {from_atomic(eoa_balance):.6f}")
+    print(f"Safe USDC: {from_atomic(safe_balance):.6f}")
 
     deposit_amount = to_atomic(DEPOSIT_AMOUNT)
-    print(f"Depositing {DEPOSIT_AMOUNT} USDC from EOA to Safe...")
+    if safe_balance < deposit_amount:
+        needed = deposit_amount - safe_balance
+        if eoa_balance < needed:
+            print(f"ERROR: Insufficient EOA balance. Need {from_atomic(needed):.6f} more USDC.")
+            sys.exit(1)
 
-    eoa_usdc = executor.get_usdc_balance(executor.account.address)
-    if eoa_usdc < deposit_amount:
-        print(f"ERROR: Insufficient EOA balance: {from_atomic(eoa_usdc):.6f} USDC")
-        print(f"       Need at least: {DEPOSIT_AMOUNT} USDC")
-        print("Exiting - please fund your EOA with USDC first.")
+        print(f"Depositing {from_atomic(needed):.6f} USDC from EOA to Safe...")
+        from eth_account import Account
+        account = Account.from_key(private_key)
+
+        # Approve Safe to pull USDC if needed
+        allowance = usdc.functions.allowance(
+            account.address, Web3.to_checksum_address(safe_address)
+        ).call() if hasattr(usdc.functions, 'allowance') else 0
+
+        # Direct transfer from EOA to Safe
+        tx = usdc.functions.transfer(
+            Web3.to_checksum_address(safe_address), needed
+        ).build_transaction({
+            "from": account.address,
+            "nonce": w3.eth.get_transaction_count(account.address),
+            "gas": 100000,
+            "gasPrice": w3.eth.gas_price,
+        })
+        signed = account.sign_transaction(tx)
+        tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
+        receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
+        print(f"Deposit TX: {tx_hash.hex()} (status: {receipt['status']})")
+
+        safe_balance = usdc.functions.balanceOf(Web3.to_checksum_address(safe_address)).call()
+        print(f"New Safe USDC: {from_atomic(safe_balance):.6f}")
+    else:
+        print("Safe already has sufficient USDC.")
+
+    # ==========================================================================
+    # STEP 3: Pay Relay Fee (gasless)
+    # ==========================================================================
+    status = client.get_onboarding_status()
+    if status and not status.relay_fee_paid:
+        print_section("Step 3: Pay Relay Fee (gasless)")
+        print(f"Paying 1 USDC relay fee to {LUME_OPERATOR_ADDRESS}...")
+
+        fee_target, fee_data = build_relay_fee_calldata(w3)
+        result = client.pay_relay_fee(target=fee_target, data=fee_data)
+        print(f"  Success: {result.success}")
+        if result.tx_hash:
+            print(f"  TX Hash: {result.tx_hash}")
+        if result.error:
+            print(f"  Error:   {result.error}")
+            sys.exit(1)
+    else:
+        print_section("Step 3: Relay fee already paid (skipping)")
+
+    # ==========================================================================
+    # STEP 4: Verify fully onboarded
+    # ==========================================================================
+    print_section("Step 4: Verify Onboarding")
+    status = client.get_onboarding_status()
+    if status:
+        print(f"  Safe Deployed:        {status.safe_deployed}")
+        print(f"  Approvals Completed:  {status.approvals_completed}")
+        print(f"  Relay Fee Paid:       {status.relay_fee_paid}")
+        print(f"  Fully Onboarded:      {status.is_fully_onboarded}")
+
+    if not status or not status.is_fully_onboarded:
+        print("\nERROR: Onboarding not complete. Cannot proceed with relay transactions.")
         sys.exit(1)
 
-    tx_hash = executor.deposit_funds(USDC_ADDRESS, deposit_amount)
-    print(f"Deposit TX: {tx_hash}")
-
-    # Check new balance
-    safe_usdc = executor.get_usdc_balance()
-    print(f"New Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
+    print("\nOnboarding complete! All relay transactions are now enabled.")
 
     # ==========================================================================
-    # STEP 5: Split Position
+    # STEP 5: Split Position (gasless via relay)
     # ==========================================================================
-    print_section("Step 5: Split Position")
-
     if not CONDITION_ID:
+        print_section("Step 5: Split Position")
         print("WARNING: CONDITION_ID not set in .env")
-        print("Skipping split, merge, and position operations...")
+        print("Skipping split and merge operations...")
     else:
+        # Build split calldata
+        from lume.safe.executor import CTF_ABI
+
+        ctf = w3.eth.contract(
+            address=Web3.to_checksum_address(CTF_ADDRESS), abi=CTF_ABI
+        )
+        condition_id_bytes = bytes.fromhex(CONDITION_ID[2:].zfill(64)) if CONDITION_ID.startswith("0x") else bytes.fromhex(CONDITION_ID.zfill(64))
+
+        print_section("Step 5: Split Position (gasless)")
         split_amount = to_atomic(SPLIT_AMOUNT)
         print(f"Splitting {SPLIT_AMOUNT} USDC into YES/NO tokens...")
-        print(f"  Condition ID: {CONDITION_ID}")
 
-        safe_usdc = executor.get_usdc_balance()
-        if safe_usdc < split_amount:
-            print(f"ERROR: Insufficient Safe balance: {from_atomic(safe_usdc):.6f} USDC")
-        else:
-            tx_hash = executor.split_position(
-                collateral_token=USDC_ADDRESS,
-                condition_id=CONDITION_ID,
-                amount=split_amount,
-            )
-            print(f"Split TX: {tx_hash}")
-
-            # Check position balances
-            try:
-                balances = executor.get_position_balances(
-                    collateral_token=USDC_ADDRESS,
-                    condition_id=CONDITION_ID,
-                )
-                print(f"\nPosition Balances:")
-                print(f"  YES: {from_atomic(balances.yes_balance):.6f} (token ID: {balances.yes_token_id})")
-                print(f"  NO:  {from_atomic(balances.no_balance):.6f} (token ID: {balances.no_token_id})")
-            except Exception as e:
-                print(f"Could not fetch position balances: {e}")
-
-            # ==================================================================
-            # STEP 6: Merge Position
-            # ==================================================================
-            print_section("Step 6: Merge Position")
-
-            merge_amount = to_atomic(MERGE_AMOUNT)
-            print(f"Merging {MERGE_AMOUNT} USDC worth of YES/NO tokens...")
-
-            try:
-                balances = executor.get_position_balances(
-                    collateral_token=USDC_ADDRESS,
-                    condition_id=CONDITION_ID,
-                )
-                min_balance = min(balances.yes_balance, balances.no_balance)
-
-                if min_balance < merge_amount:
-                    print(f"Adjusting merge amount to available: {from_atomic(min_balance):.6f}")
-                    merge_amount = min_balance
-
-                if merge_amount > 0:
-                    tx_hash = executor.merge_positions(
-                        collateral_token=USDC_ADDRESS,
-                        condition_id=CONDITION_ID,
-                        amount=merge_amount,
-                    )
-                    print(f"Merge TX: {tx_hash}")
-
-                    # Check new balances
-                    balances = executor.get_position_balances(
-                        collateral_token=USDC_ADDRESS,
-                        condition_id=CONDITION_ID,
-                    )
-                    print(f"\nNew Position Balances:")
-                    print(f"  YES: {from_atomic(balances.yes_balance):.6f}")
-                    print(f"  NO:  {from_atomic(balances.no_balance):.6f}")
-
-                    safe_usdc = executor.get_usdc_balance()
-                    print(f"Safe USDC Balance: {from_atomic(safe_usdc):.6f} USDC")
-                else:
-                    print("No tokens to merge")
-            except Exception as e:
-                print(f"Merge failed: {e}")
-
-    # ==========================================================================
-    # STEP 7: Withdraw USDC
-    # ==========================================================================
-    print_section("Step 7: Withdraw USDC")
-
-    withdraw_amount = to_atomic(WITHDRAW_AMOUNT)
-    print(f"Withdrawing {WITHDRAW_AMOUNT} USDC from Safe to EOA...")
-
-    safe_usdc = executor.get_usdc_balance()
-    if safe_usdc < withdraw_amount:
-        print(f"Adjusting withdraw amount to available: {from_atomic(safe_usdc):.6f}")
-        withdraw_amount = safe_usdc
-
-    if withdraw_amount > 0:
-        tx_hash = executor.withdraw_funds(
-            token_address=USDC_ADDRESS,
-            to_address=executor.account.address,
-            amount=withdraw_amount,
+        split_calldata = ctf.encode_abi(
+            abi_element_identifier="splitPosition",
+            args=[
+                Web3.to_checksum_address(USDC_ADDRESS),
+                bytes(32),  # parentCollectionId = 0
+                condition_id_bytes,
+                [1, 2],     # binary partition
+                split_amount,
+            ],
         )
-        print(f"Withdraw TX: {tx_hash}")
+        result = client.relay_safe_transaction(target=CTF_ADDRESS, data=split_calldata)
+        print(f"  Success: {result.success}")
+        if result.tx_hash:
+            print(f"  TX Hash: {result.tx_hash}")
+        if result.error:
+            print(f"  Error:   {result.error}")
 
-        # Check final balances
-        safe_usdc = executor.get_usdc_balance()
-        eoa_usdc = executor.get_usdc_balance(executor.account.address)
-        print(f"\nFinal Balances:")
-        print(f"  Safe USDC: {from_atomic(safe_usdc):.6f}")
-        print(f"  EOA USDC:  {from_atomic(eoa_usdc):.6f}")
-    else:
-        print("No USDC to withdraw")
+        # ==================================================================
+        # STEP 6: Merge Position (gasless via relay)
+        # ==================================================================
+        print_section("Step 6: Merge Position (gasless)")
+        merge_amount = to_atomic(MERGE_AMOUNT)
+        print(f"Merging {MERGE_AMOUNT} USDC worth of YES/NO tokens...")
+
+        merge_calldata = ctf.encode_abi(
+            abi_element_identifier="mergePositions",
+            args=[
+                Web3.to_checksum_address(USDC_ADDRESS),
+                bytes(32),
+                condition_id_bytes,
+                [1, 2],
+                merge_amount,
+            ],
+        )
+        result = client.relay_safe_transaction(target=CTF_ADDRESS, data=merge_calldata)
+        print(f"  Success: {result.success}")
+        if result.tx_hash:
+            print(f"  TX Hash: {result.tx_hash}")
+        if result.error:
+            print(f"  Error:   {result.error}")
 
     # ==========================================================================
     # SUMMARY
     # ==========================================================================
     print_section("Complete!")
-    print("Full flow executed successfully:")
-    print("  1. Safe wallet created/verified")
-    print("  2. All approvals set (7 calls in 1 tx)")
-    print("  3. USDC deposited to Safe")
+    print("Full gasless relay flow executed successfully:")
+    print("  1. Safe wallet deployed + 7 approvals set (gasless via relay)")
+    print("  2. USDC deposited from EOA to Safe")
+    print("  3. 1 USDC relay fee paid (gasless via relay)")
     if CONDITION_ID:
-        print("  4. USDC split into YES/NO tokens")
-        print("  5. YES/NO tokens merged back to USDC")
-    print("  6. USDC withdrawn from Safe")
+        print("  4. USDC split into YES/NO tokens (gasless via relay)")
+        print("  5. YES/NO tokens merged back to USDC (gasless via relay)")
 
 
 if __name__ == "__main__":
