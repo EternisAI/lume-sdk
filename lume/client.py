@@ -111,6 +111,12 @@ class LumeClient:
                 ws_url = ws_url + "/query"
         return ws_url
 
+    @staticmethod
+    def _normalize_address(address: Optional[str]) -> Optional[str]:
+        if address is None:
+            return None
+        return address.lower()
+
     @property
     def proxy_wallet(self) -> str:
         """Get proxy wallet address."""
@@ -133,7 +139,7 @@ class LumeClient:
             }
         }
         """
-        variables = {"address": self.eoa_address}
+        variables = {"address": self._normalize_address(self.eoa_address)}
 
         try:
             data = self.graphql.query(query, variables)
@@ -451,7 +457,7 @@ class LumeClient:
         }
         """
         variables = {
-            "address": address,
+            "address": self._normalize_address(address),
             "marketId": market_id,
             "status": status,
             "first": first,
@@ -889,7 +895,7 @@ class LumeClient:
             }
         }
         """
-        variables = {"address": address, "username": username}
+        variables = {"address": self._normalize_address(address), "username": username}
         try:
             data = self.graphql.query(query, variables)
             if data.get("user") is None:
