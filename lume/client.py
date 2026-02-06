@@ -975,8 +975,9 @@ class LumeClient:
         Args:
             safe_deploy_target: Target contract for Safe deployment (Safe factory address).
             safe_deploy_data: ABI-encoded calldata for Safe factory createProxyWithNonce.
-            approvals_target: Target contract for batched approvals (multiSend address).
-            approvals_data: ABI-encoded multiSend calldata for all 7 approvals.
+            approvals_target: Target contract for approvals (Safe proxy address).
+            approvals_data: ABI-encoded Safe execTransaction calldata (delegatecall to multiSend),
+                including signatures.
 
         Returns:
             RelayResponse with transaction result.

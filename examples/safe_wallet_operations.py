@@ -52,6 +52,10 @@ MERGE_AMOUNT = 0.25   # 0.25 USDC worth to merge
 # =============================================================================
 
 from web3 import Web3
+from safe_eth.eth import EthereumClient
+from safe_eth.eth.constants import NULL_ADDRESS
+from safe_eth.safe import Safe
+from safe_eth.safe.safe_tx import SafeTx
 
 from lume import (
     AgentClient,
@@ -61,7 +65,7 @@ from lume import (
     CTF_ADDRESS,
     USDC_ADDRESS,
     CTF_EXCHANGE_ADDRESS,
-    LUME_OPERATOR_ADDRESS,
+    FEE_RECIPIENT_ADDRESS,
     NEGRISK_ADAPTER_ADDRESS,
     NEGRISK_EXCHANGE_ADDRESS,
     SAFE_MULTISEND,
@@ -71,6 +75,8 @@ from lume import (
 )
 from lume.constants import ZERO_ADDRESS, get_config_with_env_overrides
 from lume.safe.wallet_manager import SAFE_PROXY_FACTORY_ABI
+
+SAFE_TX_VERSION = "1.5.0"
 
 
 def print_section(title: str):
@@ -160,12 +166,18 @@ def build_safe_deploy_calldata(wallet_mgr: SafeWalletManager) -> tuple[str, str]
     return SAFE_PROXY_FACTORY, calldata
 
 
-def build_approvals_calldata(w3: Web3) -> tuple[str, str]:
-    """Build batched approval calldata for all 7 contracts via multiSend.
+def build_approvals_calldata(
+    w3: Web3,
+    safe_address: str,
+    owner_private_key: str,
+    rpc_url: str,
+    safe_nonce: int | None = None,
+) -> tuple[str, str]:
+    """Build Safe execTransaction calldata for approvals via multiSend.
 
     Returns:
-        (target, data) tuple where target is the multiSend address
-        and data is the ABI-encoded multiSend calldata.
+        (target, data) tuple where target is the Safe address
+        and data is the ABI-encoded execTransaction calldata.
     """
     usdc_contract = w3.eth.contract(
         address=Web3.to_checksum_address(USDC_ADDRESS),
@@ -234,7 +246,36 @@ def build_approvals_calldata(w3: Web3) -> tuple[str, str]:
         args=[packed],
     )
 
-    return SAFE_MULTISEND, multisend_data
+    # Build Safe execTransaction calldata (delegatecall to MultiSend)
+    safe_address = Web3.to_checksum_address(safe_address)
+    if safe_nonce is None:
+        if w3.eth.get_code(safe_address) != b"":
+            safe = Safe(safe_address, EthereumClient(rpc_url))
+            safe_nonce = safe.retrieve_nonce()
+        else:
+            safe_nonce = 0
+
+    safe_tx = SafeTx(
+        EthereumClient(rpc_url),
+        safe_address,
+        Web3.to_checksum_address(SAFE_MULTISEND),
+        0,
+        bytes.fromhex(multisend_data[2:]),
+        int(Operation.DELEGATECALL),
+        safe_tx_gas=0,
+        base_gas=0,
+        gas_price=0,
+        gas_token=NULL_ADDRESS,
+        refund_receiver=NULL_ADDRESS,
+        signatures=b"",
+        safe_nonce=safe_nonce,
+        safe_version=SAFE_TX_VERSION,
+        chain_id=w3.eth.chain_id,
+    )
+    safe_tx.sign(owner_private_key)
+    exec_tx_data = safe_tx.w3_tx._encode_transaction_data()
+
+    return safe_address, exec_tx_data
 
 
 def build_relay_fee_calldata(w3: Web3) -> tuple[str, str]:
@@ -252,7 +293,7 @@ def build_relay_fee_calldata(w3: Web3) -> tuple[str, str]:
     relay_fee = to_atomic(1.0)  # 1 USDC
     calldata = usdc_contract.encode_abi(
         abi_element_identifier="transfer",
-        args=[Web3.to_checksum_address(LUME_OPERATOR_ADDRESS), relay_fee],
+        args=[Web3.to_checksum_address(FEE_RECIPIENT_ADDRESS), relay_fee],
     )
 
     return USDC_ADDRESS, calldata
@@ -281,7 +322,7 @@ def main():
     print(f"CTF Exchange:          {CTF_EXCHANGE_ADDRESS}")
     print(f"NegRisk Exchange:      {NEGRISK_EXCHANGE_ADDRESS}")
     print(f"NegRisk Adapter:       {NEGRISK_ADAPTER_ADDRESS}")
-    print(f"Operator (fee recv):   {LUME_OPERATOR_ADDRESS}")
+    print(f"Fee Recipient:         {FEE_RECIPIENT_ADDRESS}")
     print(f"Condition ID:          {CONDITION_ID[:20] + '...' if CONDITION_ID else 'NOT SET'}")
 
     # ==========================================================================
@@ -324,8 +365,11 @@ def main():
         safe_target, safe_data = build_safe_deploy_calldata(wallet_mgr)
         print(f"  Safe deploy target: {safe_target}")
 
-        # Build batch approval calldata
-        approvals_target, approvals_data = build_approvals_calldata(w3)
+        # Build approval calldata (Safe execTransaction -> multiSend)
+        safe_address = wallet_mgr.compute_safe_address()
+        approvals_target, approvals_data = build_approvals_calldata(
+            w3, safe_address, private_key, RPC_URL
+        )
         print(f"  Approvals target:   {approvals_target}")
 
         # Send via relay (gasless!)
@@ -410,7 +454,7 @@ def main():
     status = client.get_onboarding_status()
     if status and not status.relay_fee_paid:
         print_section("Step 3: Pay Relay Fee (gasless)")
-        print(f"Paying 1 USDC relay fee to {LUME_OPERATOR_ADDRESS}...")
+        print(f"Paying 1 USDC relay fee to {FEE_RECIPIENT_ADDRESS}...")
 
         fee_target, fee_data = build_relay_fee_calldata(w3)
         result = client.pay_relay_fee(target=fee_target, data=fee_data)
