@@ -17,6 +17,8 @@ from lume.websocket import GraphQLWebSocketClient
 from lume.types import (
     Event,
     Market,
+    OnboardingStatus,
+    OnboardingStep,
     Order,
     OrderArgs,
     OrderBook,
@@ -24,6 +26,7 @@ from lume.types import (
     OrderSide,
     OrderType,
     Outcome,
+    RelayResponse,
     SignedOrder,
 )
 
@@ -949,6 +952,203 @@ class LumeClient:
         """
         data = self.graphql.mutate(mutation, {"username": username})
         return data["updateUsername"]
+
+    # ==================== Wallet Onboarding ====================
+
+    def register_wallet_user(
+        self,
+        safe_deploy_target: str,
+        safe_deploy_data: str,
+        approvals_target: str,
+        approvals_data: str,
+    ) -> RelayResponse:
+        """Register a wallet user: deploy Safe wallet and set up contract approvals.
+
+        This single call performs Safe deployment and all 7 contract approvals
+        (3 CTF ERC1155 setApprovalForAll + 4 USDC ERC20 approve) by forwarding
+        the calldata to the relay server via /relay-safe.
+
+        After this, the user must top up their Safe and call ``pay_relay_fee``
+        before using ``relay_safe_transaction``.
+
+        Args:
+            safe_deploy_target: Target contract for Safe deployment (Safe factory address).
+            safe_deploy_data: ABI-encoded calldata for Safe factory createProxyWithNonce.
+            approvals_target: Target contract for batched approvals (multiSend address).
+            approvals_data: ABI-encoded multiSend calldata for all 7 approvals.
+
+        Returns:
+            RelayResponse with transaction result.
+
+        Raises:
+            GraphQLError: If the mutation fails.
+        """
+        mutation = """
+        mutation($input: RegisterWalletUserInput!) {
+            registerWalletUser(input: $input) {
+                success
+                txHash
+                message
+                error
+            }
+        }
+        """
+        variables = {
+            "input": {
+                "safeDeployTarget": safe_deploy_target,
+                "safeDeployData": safe_deploy_data,
+                "approvalsTarget": approvals_target,
+                "approvalsData": approvals_data,
+            }
+        }
+
+        try:
+            data = self.graphql.mutate(mutation, variables)
+            resp = data["registerWalletUser"]
+            return RelayResponse(
+                success=resp["success"],
+                tx_hash=resp.get("txHash"),
+                message=resp.get("message"),
+                error=resp.get("error"),
+            )
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse register wallet user response: {e}") from e
+
+    def pay_relay_fee(self, target: str, data: str) -> RelayResponse:
+        """Pay the one-time 1 USDC relay fee to enable gasless transactions.
+
+        Transfers 1 USDC from the user's Safe to the platform address
+        via /relay-safe. The user must have already registered (Safe deployed
+        + approvals completed) and topped up their Safe with USDC.
+
+        Args:
+            target: Target contract address (USDC contract).
+            data: ABI-encoded transfer calldata (1 USDC to platform address).
+
+        Returns:
+            RelayResponse with transaction result.
+
+        Raises:
+            GraphQLError: If the mutation fails.
+        """
+        mutation = """
+        mutation($input: PayRelayFeeInput!) {
+            payRelayFee(input: $input) {
+                success
+                txHash
+                message
+                error
+            }
+        }
+        """
+        variables = {
+            "input": {
+                "target": target,
+                "data": data,
+            }
+        }
+
+        try:
+            resp_data = self.graphql.mutate(mutation, variables)
+            resp = resp_data["payRelayFee"]
+            return RelayResponse(
+                success=resp["success"],
+                tx_hash=resp.get("txHash"),
+                message=resp.get("message"),
+                error=resp.get("error"),
+            )
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse pay relay fee response: {e}") from e
+
+    def get_onboarding_status(self) -> OnboardingStatus | None:
+        """Get the wallet onboarding status for the authenticated user.
+
+        Returns None for non-wallet users (Privy-registered users).
+
+        Returns:
+            OnboardingStatus with deployment, approval, and fee flags,
+            or None if the user is not a wallet user.
+
+        Raises:
+            GraphQLError: If the query fails.
+        """
+        query = """
+        query {
+            myOnboardingStatus {
+                safeDeployed
+                approvalsCompleted
+                relayFeePaid
+                isFullyOnboarded
+                nextStep
+            }
+        }
+        """
+
+        try:
+            data = self.graphql.query(query)
+            status_data = data.get("myOnboardingStatus")
+            if status_data is None:
+                return None
+
+            next_step = None
+            if status_data.get("nextStep"):
+                next_step = OnboardingStep(status_data["nextStep"])
+
+            return OnboardingStatus(
+                safe_deployed=status_data["safeDeployed"],
+                approvals_completed=status_data["approvalsCompleted"],
+                relay_fee_paid=status_data["relayFeePaid"],
+                is_fully_onboarded=status_data["isFullyOnboarded"],
+                next_step=next_step,
+            )
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse onboarding status: {e}") from e
+
+    def relay_safe_transaction(self, target: str, data: str) -> RelayResponse:
+        """Relay a gasless transaction via the user's Safe smart contract wallet.
+
+        Requires the user to be fully onboarded (Safe deployed, approvals
+        completed, relay fee paid). For wallet-auth users only; Privy users
+        bypass onboarding checks.
+
+        Args:
+            target: Target contract address to call.
+            data: ABI-encoded transaction calldata.
+
+        Returns:
+            RelayResponse with transaction result.
+
+        Raises:
+            GraphQLError: If the mutation fails or onboarding is incomplete.
+        """
+        mutation = """
+        mutation($input: RelaySafeTransactionInput!) {
+            relaySafeTransaction(input: $input) {
+                success
+                txHash
+                message
+                error
+            }
+        }
+        """
+        variables = {
+            "input": {
+                "target": target,
+                "data": data,
+            }
+        }
+
+        try:
+            resp_data = self.graphql.mutate(mutation, variables)
+            resp = resp_data["relaySafeTransaction"]
+            return RelayResponse(
+                success=resp["success"],
+                tx_hash=resp.get("txHash"),
+                message=resp.get("message"),
+                error=resp.get("error"),
+            )
+        except (KeyError, TypeError) as e:
+            raise GraphQLError(f"Failed to parse relay safe transaction response: {e}") from e
 
     # ==================== Market Discovery ====================
 

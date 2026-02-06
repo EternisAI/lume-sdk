@@ -54,6 +54,8 @@ from lume.subscriptions import (
 from lume.types import (
     Event,
     Market,
+    OnboardingStatus,
+    OnboardingStep,
     Order,
     OrderArgs,
     OrderBook,
@@ -61,6 +63,7 @@ from lume.types import (
     OrderSide,
     OrderType,
     Outcome,
+    RelayResponse,
 )
 from lume.utils import from_atomic, generate_wallet, to_atomic
 from lume.websocket import GraphQLWebSocketClient
@@ -126,6 +129,8 @@ __all__ = [
     # Types
     "Event",
     "Market",
+    "OnboardingStatus",
+    "OnboardingStep",
     "Order",
     "OrderArgs",
     "OrderBook",
@@ -133,4 +138,5 @@ __all__ = [
     "OrderSide",
     "OrderType",
     "Outcome",
+    "RelayResponse",
 ]
