@@ -276,7 +276,9 @@ def build_approvals_calldata(
         chain_id=w3.eth.chain_id,
     )
     safe_tx.sign(owner_private_key)
-    exec_tx_data = safe_tx.w3_tx.build_transaction({"from": owner_address})["data"]
+    exec_tx_data = safe_tx.w3_tx.build_transaction(
+        {"from": owner_address, "gas": 1}
+    )["data"]
 
     return safe_address, exec_tx_data
 
