@@ -52,6 +52,7 @@ MERGE_AMOUNT = 0.25   # 0.25 USDC worth to merge
 # =============================================================================
 
 from web3 import Web3
+from eth_account import Account
 from safe_eth.eth import EthereumClient
 from safe_eth.eth.constants import NULL_ADDRESS
 from safe_eth.safe import Safe
@@ -179,6 +180,8 @@ def build_approvals_calldata(
         (target, data) tuple where target is the Safe address
         and data is the ABI-encoded execTransaction calldata.
     """
+    eth_client = EthereumClient(rpc_url)
+    owner_address = Web3.to_checksum_address(Account.from_key(owner_private_key).address)
     usdc_contract = w3.eth.contract(
         address=Web3.to_checksum_address(USDC_ADDRESS),
         abi=ERC20_APPROVE_ABI,
@@ -250,13 +253,13 @@ def build_approvals_calldata(
     safe_address = Web3.to_checksum_address(safe_address)
     if safe_nonce is None:
         if w3.eth.get_code(safe_address) != b"":
-            safe = Safe(safe_address, EthereumClient(rpc_url))
+            safe = Safe(safe_address, eth_client)
             safe_nonce = safe.retrieve_nonce()
         else:
             safe_nonce = 0
 
     safe_tx = SafeTx(
-        EthereumClient(rpc_url),
+        eth_client,
         safe_address,
         Web3.to_checksum_address(SAFE_MULTISEND),
         0,
@@ -273,7 +276,7 @@ def build_approvals_calldata(
         chain_id=w3.eth.chain_id,
     )
     safe_tx.sign(owner_private_key)
-    exec_tx_data = safe_tx.w3_tx._encode_transaction_data()
+    exec_tx_data = safe_tx.w3_tx.build_transaction({"from": owner_address})["data"]
 
     return safe_address, exec_tx_data
 
@@ -421,7 +424,6 @@ def main():
             sys.exit(1)
 
         print(f"Depositing {from_atomic(needed):.6f} USDC from EOA to Safe...")
-        from eth_account import Account
         account = Account.from_key(private_key)
 
         # Approve Safe to pull USDC if needed
