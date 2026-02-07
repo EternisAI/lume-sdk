@@ -364,7 +364,6 @@ class LumeClient:
                 shares
                 filledShares
                 collateralLocked
-                feeAmount
                 eoaWallet
                 createdAt
                 updatedAt

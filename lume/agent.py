@@ -230,6 +230,10 @@ class AgentClient(LumeClient):
                     # Proxy wallet update is optional
                     pass
 
+            # Sync proxy wallet back to parent LumeClient
+            if proxy_wallet:
+                self._proxy_wallet = proxy_wallet
+
             # Set username if provided and not already set
             if username and not current_username:
                 try:
