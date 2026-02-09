@@ -1448,25 +1448,6 @@ class LumeClient:
         data = self.graphql.query(query, variables)
         return data["myPositions"]
 
-    def mint_complete_set(self, market_id: str, shares: str) -> bool:
-        """Mint a complete set of outcomes by locking collateral.
-
-        Args:
-            market_id: Market UUID.
-            shares: Number of complete sets to mint (decimal string).
-
-        Returns:
-            True on success.
-        """
-        mutation = """
-        mutation($input: CompleteSetInput!) {
-            mintCompleteSet(input: $input)
-        }
-        """
-        variables = {"input": {"marketId": market_id, "shares": shares}}
-        data = self.graphql.mutate(mutation, variables)
-        return data["mintCompleteSet"]
-
     def redeem_complete_set(self, market_id: str, shares: str) -> dict:
         """Redeem a complete set of outcomes to unlock collateral.
 

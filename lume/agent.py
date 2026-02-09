@@ -199,8 +199,8 @@ class AgentClient(LumeClient):
         3. Optionally sets up proxy wallet and username
         4. Returns agent registration info
 
-        If the backend supports auto-registration (Option A in the docs),
-        a new user will be created automatically on first authenticated request.
+        If the backend supports auto-registration, a new user will be created
+        automatically on first authenticated request.
 
         Args:
             username: Optional username to set for this agent

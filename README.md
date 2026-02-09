@@ -96,7 +96,7 @@ Orders are signed with your EOA key but settled through the proxy wallet. Call `
 ### Off-chain orders vs on-chain operations
 
 - **Off-chain**: Order placement, cancellation, and matching happen through the GraphQL API. No gas required.
-- **On-chain**: Deposits, withdrawals, minting/redeeming complete sets, and settlement execute through the Safe wallet on Monad. Use `SafeWalletManager` and `SafeExecutor` for these operations.
+- **On-chain**: Deposits, withdrawals, redeeming complete sets, and settlement execute through the Safe wallet on Monad. Most on-chain operations can be relayed gaslessly via `relay_safe_transaction()` after onboarding.
 
 ### 1e6 precision
 
@@ -118,34 +118,20 @@ from_atomic(1500000)  # Decimal('1.500000')
 
 ## Funding Your Account
 
-Before placing orders, your account needs collateral (USDC) in its off-chain balance. The funding flow depends on the environment:
+Before placing orders, your account needs collateral (USDC) in its off-chain balance.
 
-**Development (Monad Testnet):**
+### Gasless onboarding
 
-1. Get testnet USDC to your EOA wallet (via faucet or `mintTokens` mutation in the dev backend).
-2. Deploy your Safe wallet and deposit USDC from EOA to Safe:
+New wallet-auth users go through a one-time onboarding (mostly gasless):
 
-```python
-from lume import SafeWalletManager, SafeExecutor, USDC_ADDRESS
+1. **Register** -- `agent.register()` creates the user and sets up the proxy wallet.
+2. **Deploy Safe + Approvals** -- `agent.register_wallet_user(...)` deploys the Safe wallet and sets up all 7 required contract approvals via the relay server (gasless).
+3. **Fund the Safe** -- Send USDC on Monad to the agent's proxy wallet address (`agent.proxy_wallet`). This is the only step requiring an external transaction.
+4. **Pay relay fee** -- `agent.pay_relay_fee(...)` transfers 1 USDC from the Safe to the platform operator (gasless). Enables all future gasless relay transactions.
 
-mgr = SafeWalletManager(private_key=private_key, rpc_url="https://rpc.monad.xyz")
-safe_address = mgr.create_safe_wallet()
+See [`examples/safe_wallet_operations.py`](examples/safe_wallet_operations.py) for the complete onboarding flow.
 
-executor = SafeExecutor(
-    private_key=private_key,
-    safe_address=safe_address,
-    rpc_url="https://rpc.monad.xyz",
-)
-executor.deposit_funds(token_address=USDC_ADDRESS, amount=10_000_000)  # 10 USDC
-```
-
-3. Register your proxy wallet: `client.update_proxy_wallet()`
-
-**Production:**
-
-Deposits are processed through the Lume web app using the Meld payment provider, which credits your off-chain balance automatically.
-
-**Checking your balance:**
+### Checking your balance
 
 ```python
 balance = client.get_balance()
@@ -154,6 +140,25 @@ print(f"Locked:    {balance['locked']}")
 ```
 
 ## API Reference
+
+### Agent
+
+| Method | Description |
+|---|---|
+| `AgentClient(private_key, agent_id=None, display_name=None, ...)` | Agent client with registration and auth (extends `LumeClient`). |
+| `register(username=None) -> AgentInfo` | Register agent, set up proxy wallet, return `AgentInfo`. |
+| `get_registration_status() -> AgentInfo` | Check registration status without modifying anything. |
+| `verify_authentication() -> bool` | Verify the agent can authenticate. |
+| `create_agent_from_env(agent_id=None, display_name=None) -> AgentClient` | Create agent from `LUME_PRIVATE_KEY` / `PRIVATE_KEY` env vars. |
+
+### Wallet Onboarding
+
+| Method | Description |
+|---|---|
+| `register_wallet_user(safe_deploy_target, safe_deploy_data, approvals_target, approvals_data) -> RelayResponse` | Deploy Safe + 7 contract approvals (gasless). |
+| `pay_relay_fee(target, data) -> RelayResponse` | Pay 1 USDC relay fee to enable gasless transactions. |
+| `get_onboarding_status() -> OnboardingStatus` | Check Safe deployment, approvals, and relay fee status. |
+| `relay_safe_transaction(target, data) -> RelayResponse` | Execute a gasless transaction via Safe (requires full onboarding). |
 
 ### Account & Balance
 
@@ -194,7 +199,6 @@ print(f"Locked:    {balance['locked']}")
 | Method | Description |
 |---|---|
 | `get_my_positions(market_id, first=20, after=None) -> dict` | List your positions in a market. |
-| `mint_complete_set(market_id: str, shares: str) -> bool` | Mint one share of every outcome by locking collateral. |
 | `redeem_complete_set(market_id: str, shares: str) -> dict` | Burn one share of every outcome to unlock collateral. |
 
 ### Trades
@@ -250,7 +254,7 @@ asyncio.run(main())
 
 ### Safe Wallet
 
-For on-chain operations (deposits, withdrawals, approvals, minting, redemption), use:
+For on-chain operations (deposits, withdrawals, approvals, redemption), use:
 
 - **`SafeWalletManager`** -- Deploy and manage your Safe proxy wallet.
 - **`SafeExecutor`** -- Execute batched on-chain transactions through the Safe.
@@ -306,6 +310,7 @@ All SDK exceptions inherit from `LumeError`:
 ```
 LumeError
 ├── GraphQLError
+│   └── AgentRegistrationError
 ├── WebSocketError
 └── SafeError
     ├── SafeWalletError

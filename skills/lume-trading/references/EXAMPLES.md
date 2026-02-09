@@ -5,7 +5,71 @@ and ready to run after setting the `PRIVATE_KEY` environment variable.
 
 ---
 
-## Initialize Client
+## Initialize Agent (Recommended)
+
+```python
+import os
+from lume import AgentClient
+
+# Uses LUME_ENV (dev/prod) for defaults. Override with LUME_API_URL etc.
+agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
+info = agent.register()
+
+print(f"EOA Address:  {agent.eoa_address}")
+print(f"Proxy Wallet: {agent.proxy_wallet}")
+print(f"Registered:   {info.is_registered}")
+print(f"API URL:      {agent.api_url}")
+print(f"Chain ID:     {agent.chain_id}")
+```
+
+---
+
+## Initialize from Environment Variables
+
+```python
+from lume import create_agent_from_env
+
+# Reads LUME_PRIVATE_KEY (or PRIVATE_KEY), LUME_API_URL, LUME_AGENT_ID, LUME_AGENT_NAME
+agent = create_agent_from_env(agent_id="my-bot", display_name="My Trading Bot")
+
+print(f"Agent: {agent.display_name}")
+print(f"EOA:   {agent.eoa_address}")
+print(f"Safe:  {agent.proxy_wallet}")
+```
+
+---
+
+## Check Onboarding Status
+
+```python
+import os
+from lume import AgentClient
+
+agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
+agent.register()
+
+status = agent.get_onboarding_status()
+if status:
+    print(f"Safe deployed:       {status.safe_deployed}")
+    print(f"Approvals completed: {status.approvals_completed}")
+    print(f"Relay fee paid:      {status.relay_fee_paid}")
+    print(f"Fully onboarded:     {status.is_fully_onboarded}")
+    if status.next_step:
+        print(f"Next step:           {status.next_step.value}")
+else:
+    print("Not a wallet user -- onboarding not required.")
+
+# Prompt the user if funding is needed
+if status and not status.is_fully_onboarded:
+    from lume import USDC_ADDRESS
+    print(f"\nTo complete onboarding, send USDC on Monad to: {agent.proxy_wallet}")
+    print(f"USDC contract: {USDC_ADDRESS}")
+    print(f"Minimum: 1 USDC (relay fee) + trading amount")
+```
+
+---
+
+## Initialize Client (LumeClient)
 
 ```python
 import os

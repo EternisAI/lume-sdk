@@ -1,9 +1,88 @@
 # API Reference
 
-Complete method signatures for `LumeClient` and utility functions.
+Complete method signatures for `LumeClient`, `AgentClient`, and utility
+functions.
 
 All prices and amounts in API responses use **atomic units** (6 decimal places).
 `500000` = `$0.50`. Use `to_atomic()` / `from_atomic()` for conversion.
+
+---
+
+## AgentClient
+
+`AgentClient` extends `LumeClient` with agent-specific registration and
+authentication. All `LumeClient` methods are available on `AgentClient`.
+
+### `AgentClient(private_key, agent_id=None, display_name=None, api_url=None, chain_id=None, fee_rate_bps=None, proxy_wallet=None, signature_type=SIGNATURE_TYPE_POLY_GNOSIS_SAFE, ctf_exchange_address=None, negrisk_exchange_address=None, auto_register=False)`
+
+Initialize an agent client.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `private_key` | `str` | Wallet private key (hex, with or without 0x prefix) |
+| `agent_id` | `str \| None` | Optional agent identifier (e.g., "my-bot") |
+| `display_name` | `str \| None` | Optional display name (e.g., "My Trading Bot") |
+| `auto_register` | `bool` | Whether to call `register()` automatically (default: False) |
+
+Other parameters are inherited from `LumeClient` and auto-detected from
+`LUME_ENV`.
+
+### `register(username: str | None = None) -> AgentInfo`
+
+Register the agent with the Lume platform. Creates user account if needed,
+sets up proxy wallet, and optionally sets username.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `username` | `str \| None` | Optional username to set |
+
+**Returns:** `AgentInfo` with `user_id`, `wallet_address`, `proxy_wallet_address`,
+`username`, `is_registered`, `agent_id`, `display_name`.
+
+**Raises:** `AgentRegistrationError` if registration fails.
+
+```python
+agent = AgentClient(private_key="0x...")
+info = agent.register()
+print(info.user_id, info.proxy_wallet_address)
+```
+
+### `get_registration_status() -> AgentInfo`
+
+Get current registration status without modifying anything.
+
+**Returns:** `AgentInfo` with `is_registered` reflecting current state.
+
+### `verify_authentication() -> bool`
+
+Verify the agent can authenticate successfully.
+
+**Returns:** `True` if authentication succeeds.
+
+### `get_auth_headers() -> dict[str, str]`
+
+Get current wallet authentication headers for custom requests.
+
+**Returns:** Dict with `X-Wallet-Address`, `X-Wallet-Nonce`,
+`X-Wallet-Timestamp`, `X-Wallet-Signature`.
+
+### `create_agent_from_env(agent_id=None, display_name=None, auto_register=True) -> AgentClient`
+
+Factory function to create an `AgentClient` from environment variables.
+
+**Environment variables:**
+- `LUME_PRIVATE_KEY` or `PRIVATE_KEY` (required)
+- `LUME_API_URL` (optional)
+- `LUME_AGENT_ID` (optional, overridden by `agent_id` param)
+- `LUME_AGENT_NAME` (optional, overridden by `display_name` param)
+
+```python
+from lume import create_agent_from_env
+
+agent = create_agent_from_env(agent_id="my-bot")
+```
 
 ---
 
@@ -75,6 +154,78 @@ Set or update the authenticated user's display name.
 
 ```python
 client.update_username("my_bot_v2")
+```
+
+---
+
+## Wallet Onboarding
+
+### `register_wallet_user(safe_deploy_target: str, safe_deploy_data: str, approvals_target: str, approvals_data: str) -> RelayResponse`
+
+Deploy Safe wallet and set up all 7 contract approvals in a single gasless
+call. Forwards calldata to the relay server.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `safe_deploy_target` | `str` | Safe factory address |
+| `safe_deploy_data` | `str` | ABI-encoded createProxyWithNonce calldata |
+| `approvals_target` | `str` | MultiSend contract address |
+| `approvals_data` | `str` | ABI-encoded multiSend calldata for 7 approvals |
+
+**Returns:** `RelayResponse` with `success`, `tx_hash`, `message`, `error`.
+
+### `pay_relay_fee(target: str, data: str) -> RelayResponse`
+
+Pay the one-time 1 USDC relay fee to enable gasless transactions. Transfers
+1 USDC from the user's Safe to the platform operator.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `target` | `str` | USDC contract address |
+| `data` | `str` | ABI-encoded transfer calldata (1 USDC to operator) |
+
+**Returns:** `RelayResponse` with `success`, `tx_hash`, `message`, `error`.
+
+### `get_onboarding_status() -> OnboardingStatus | None`
+
+Get the wallet onboarding status. Returns `None` for non-wallet users.
+
+**Returns:** `OnboardingStatus` with:
+| Field | Type | Description |
+|-------|------|-------------|
+| `safe_deployed` | `bool` | Whether Safe wallet is deployed |
+| `approvals_completed` | `bool` | Whether all 7 approvals are set |
+| `relay_fee_paid` | `bool` | Whether 1 USDC relay fee has been paid |
+| `is_fully_onboarded` | `bool` | Whether all steps are complete |
+| `next_step` | `OnboardingStep \| None` | Next required step |
+
+`OnboardingStep` enum values: `SAFE_DEPLOYMENT`, `CONTRACT_APPROVALS`,
+`RELAY_FEE_PAYMENT`.
+
+```python
+status = agent.get_onboarding_status()
+if status and not status.is_fully_onboarded:
+    print(f"Next step: {status.next_step.value}")
+```
+
+### `relay_safe_transaction(target: str, data: str) -> RelayResponse`
+
+Relay a gasless transaction via the user's Safe. Requires full onboarding
+(Safe deployed, approvals set, relay fee paid).
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `target` | `str` | Target contract address |
+| `data` | `str` | ABI-encoded transaction calldata |
+
+**Returns:** `RelayResponse` with `success`, `tx_hash`, `message`, `error`.
+
+```python
+result = agent.relay_safe_transaction(target=CTF_ADDRESS, data=split_calldata)
+print(f"TX: {result.tx_hash}")
 ```
 
 ---
@@ -409,22 +560,6 @@ Get the authenticated user's positions for a market.
 pos = client.get_my_positions("mkt-456")
 for p in pos["positions"]:
     print(p["outcome"]["label"], p["shares"], p["pnlUnrealized"])
-```
-
-### `mint_complete_set(market_id: str, shares: str) -> bool`
-
-Mint a complete set of outcomes (one share of each) by locking collateral.
-
-**Parameters:**
-| Name | Type | Description |
-|------|------|-------------|
-| `market_id` | `str` | Market UUID |
-| `shares` | `str` | Number of sets to mint (decimal string) |
-
-**Returns:** `True` on success.
-
-```python
-client.mint_complete_set("mkt-456", "100")
 ```
 
 ### `redeem_complete_set(market_id: str, shares: str) -> dict`

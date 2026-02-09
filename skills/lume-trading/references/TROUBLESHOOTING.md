@@ -101,25 +101,22 @@ proxy wallet is not set.
 
 **Fix:**
 
-Call `update_proxy_wallet()` to derive and register the proxy wallet:
+If using `AgentClient`, call `register()` which automatically sets up the proxy
+wallet:
+
+```python
+from lume import AgentClient
+
+agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
+info = agent.register()
+print(f"Proxy wallet: {agent.proxy_wallet}")
+```
+
+If using `LumeClient` directly, call `update_proxy_wallet()`:
 
 ```python
 client.update_proxy_wallet()
 print(f"Proxy wallet: {client.proxy_wallet}")
-```
-
-If you need to deploy the Safe wallet on-chain (for deposits/withdrawals), use
-`SafeWalletManager`:
-
-```python
-from lume import SafeWalletManager
-
-mgr = SafeWalletManager(
-    private_key=os.environ["PRIVATE_KEY"],
-    rpc_url="https://rpc.monad.xyz",
-)
-safe_address = mgr.create_safe_wallet()
-print(f"Safe deployed at: {safe_address}")
 ```
 
 ---
@@ -297,6 +294,65 @@ If developing locally:
 cd /path/to/lume-sdk
 pip install -e .
 ```
+
+---
+
+## Onboarding not complete / relay fee not paid
+
+**Symptom:** `relay_safe_transaction()` fails with a message about onboarding
+not being complete or relay fee not paid.
+
+**Cause:** The agent has not completed all onboarding steps. The gasless relay
+requires: (1) Safe deployed, (2) approvals set, and (3) relay fee paid.
+
+**Fix:**
+
+1. Check the current onboarding status:
+   ```python
+   status = agent.get_onboarding_status()
+   print(f"Safe deployed:       {status.safe_deployed}")
+   print(f"Approvals completed: {status.approvals_completed}")
+   print(f"Relay fee paid:      {status.relay_fee_paid}")
+   print(f"Fully onboarded:     {status.is_fully_onboarded}")
+   if status.next_step:
+       print(f"Next step:           {status.next_step.value}")
+   ```
+
+2. Complete the missing step(s):
+   - If Safe not deployed or approvals not set: call `register_wallet_user()`
+   - If relay fee not paid: ensure the Safe has at least 1 USDC, then call
+     `pay_relay_fee()`
+
+3. See `examples/safe_wallet_operations.py` for the full onboarding flow.
+
+---
+
+## Order context not found
+
+**Symptom:** `create_and_place_order()` fails with "order context not found".
+
+**Cause:** The agent's wallet is not properly registered or the backend cannot
+find the user's trading context. This can happen if:
+- The agent has not called `register()` yet
+- The proxy wallet is not set up
+
+**Fix:**
+
+1. Ensure the agent is registered:
+   ```python
+   info = agent.register()
+   print(f"User ID: {info.user_id}")
+   print(f"Proxy wallet: {agent.proxy_wallet}")
+   ```
+
+2. Verify the agent is fully onboarded:
+   ```python
+   status = agent.get_onboarding_status()
+   print(f"Fully onboarded: {status.is_fully_onboarded}")
+   ```
+
+3. Ensure the Safe has USDC balance. The backend syncs on-chain balance during
+   order placement.
 
 ---
 
