@@ -167,7 +167,7 @@ OrderArgs(price=500000, size=100000000, ...)
 `RuntimeError` about placeholder config.
 
 **Cause:** The `LUME_ENV` environment variable controls which network config is
-used. It defaults to `dev` (Monad Testnet, chain_id=10143).
+used. It defaults to `prod` (Monad Mainnet, chain_id=143).
 
 **Fix:**
 

@@ -5,7 +5,7 @@ to real-time order updates for your account.
 
 Prerequisites:
 - Set PRIVATE_KEY environment variable with your wallet's private key
-- Optionally set LUME_ENV=prod (defaults to dev)
+- Optionally set LUME_ENV=dev for testnet (defaults to prod)
 - Optionally override endpoint with LUME_API_URL (or legacy API_URL)
 
 Usage:

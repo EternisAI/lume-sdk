@@ -58,7 +58,7 @@ The SDK selects defaults based on the `LUME_ENV` environment variable:
 
 | Variable | Default | Description |
 |---|---|---|
-| `LUME_ENV` | `dev` | `dev` = Monad Testnet (chain_id 10143), `prod` = Monad Mainnet (chain_id 143) |
+| `LUME_ENV` | `prod` | `prod` = Monad Mainnet (chain_id 143), `dev` = Monad Testnet (chain_id 10143) |
 
 `PRIVATE_KEY` is not read by the SDK itself -- it is passed directly to the `LumeClient` constructor. The examples use `os.environ["PRIVATE_KEY"]` as a convention.
 

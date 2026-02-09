@@ -112,10 +112,10 @@ class TestLumeEnvConfig:
 class TestEnvironmentSelection:
     """Tests for environment selection logic."""
 
-    def test_default_env_is_dev(self, monkeypatch):
-        """Test default environment is 'dev' when LUME_ENV is not set."""
+    def test_default_env_is_prod(self, monkeypatch):
+        """Test default environment is 'prod' when LUME_ENV is not set."""
         monkeypatch.delenv("LUME_ENV", raising=False)
-        assert get_lume_env() == "dev"
+        assert get_lume_env() == "prod"
 
     def test_dev_env_selection(self, monkeypatch):
         """Test LUME_ENV=dev selects dev config."""

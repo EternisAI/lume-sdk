@@ -42,7 +42,7 @@ The Python SDK package is called `lume`.
 
 ### Agent workflow at a glance
 
-1. **Setup** -- Install SDK, set `LUME_ENV=prod`, create `AgentClient`
+1. **Setup** -- Install SDK, create `AgentClient`
 2. **Register** -- `agent.register()` to authenticate and get proxy wallet
 3. **Onboard** -- `register_wallet_user()` to deploy Safe + approvals (gasless)
 4. **Fund** -- User sends USDC on Monad to `agent.proxy_wallet`
@@ -62,10 +62,10 @@ pip install git+https://github.com/EternisAI/lume.git
 Set `LUME_ENV` to select the network:
 
 ```bash
-# Production (Monad Mainnet, chain_id=143)
+# Production (Monad Mainnet, chain_id=143) - default
 export LUME_ENV=prod
 
-# Development (Monad Testnet, chain_id=10143) - default
+# Development (Monad Testnet, chain_id=10143)
 export LUME_ENV=dev
 ```
 

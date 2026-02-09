@@ -70,7 +70,7 @@ DEV_CONFIG = LumeEnvConfig(
 
 # NOTE: PROD_CONFIG uses Monad Mainnet addresses.
 PROD_CONFIG = LumeEnvConfig(
-    api_url="https://server-graphql-prod.up.railway.app",
+    api_url="https://server-graphql-prod.up.railway.app/query",
     chain_id=143,
     ctf_exchange_address="0xebe539947016C99D59057Cc68cf9718762Da06E2",
     negrisk_exchange_address="0xD93b8F247893243b56DD56BD996a7677C8050561",
@@ -87,8 +87,8 @@ PROD_CONFIG = LumeEnvConfig(
 
 
 def get_lume_env() -> LumeEnv:
-    """Return selected environment from `LUME_ENV` (defaults to `dev`)."""
-    raw = (os.getenv("LUME_ENV") or "dev").strip().lower()
+    """Return selected environment from `LUME_ENV` (defaults to `prod`)."""
+    raw = (os.getenv("LUME_ENV") or "prod").strip().lower()
     if raw in ("dev", "prod"):
         return raw  # type: ignore[return-value]
     raise ValueError("Invalid LUME_ENV. Expected 'dev' or 'prod'.")
