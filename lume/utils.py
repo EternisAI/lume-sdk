@@ -11,8 +11,8 @@ def generate_wallet() -> tuple[str, str]:
     """Generate a new Ethereum private key and address.
 
     Returns:
-        Tuple of (private_key_hex, address). The private key includes the
-        ``0x`` prefix.
+        Tuple of (private_key_hex, address). The private key is a raw hex
+        string without the ``0x`` prefix.
 
     Example::
 
