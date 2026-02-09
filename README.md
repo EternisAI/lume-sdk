@@ -127,7 +127,7 @@ New wallet-auth users go through a one-time onboarding (mostly gasless):
 1. **Register** -- `agent.register()` creates the user and sets up the proxy wallet.
 2. **Deploy Safe + Approvals** -- `agent.register_wallet_user(...)` deploys the Safe wallet and sets up all 7 required contract approvals via the relay server (gasless).
 3. **Fund the Safe** -- Send USDC on Monad to the agent's proxy wallet address (`agent.proxy_wallet`). This is the only step requiring an external transaction.
-4. **Pay relay fee** -- `agent.pay_relay_fee(...)` transfers 1 USDC from the Safe to the platform operator (gasless). Enables all future gasless relay transactions.
+4. **Pay relay fee** -- `agent.pay_relay_fee(...)` transfers 1 USDC from the Safe to `FEE_RECIPIENT_ADDRESS` (gasless). Enables all future gasless relay transactions.
 
 See [`examples/safe_wallet_operations.py`](examples/safe_wallet_operations.py) for the complete onboarding flow.
 

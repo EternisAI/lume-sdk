@@ -111,6 +111,12 @@ class LumeClient:
                 ws_url = ws_url + "/query"
         return ws_url
 
+    @staticmethod
+    def _normalize_address(address: Optional[str]) -> Optional[str]:
+        if address is None:
+            return None
+        return address.lower()
+
     @property
     def proxy_wallet(self) -> str:
         """Get proxy wallet address."""
@@ -133,7 +139,7 @@ class LumeClient:
             }
         }
         """
-        variables = {"address": self.eoa_address}
+        variables = {"address": self._normalize_address(self.eoa_address)}
 
         try:
             data = self.graphql.query(query, variables)
@@ -451,7 +457,7 @@ class LumeClient:
         }
         """
         variables = {
-            "address": address,
+            "address": self._normalize_address(address),
             "marketId": market_id,
             "status": status,
             "first": first,
@@ -889,7 +895,7 @@ class LumeClient:
             }
         }
         """
-        variables = {"address": address, "username": username}
+        variables = {"address": self._normalize_address(address), "username": username}
         try:
             data = self.graphql.query(query, variables)
             if data.get("user") is None:
@@ -975,8 +981,9 @@ class LumeClient:
         Args:
             safe_deploy_target: Target contract for Safe deployment (Safe factory address).
             safe_deploy_data: ABI-encoded calldata for Safe factory createProxyWithNonce.
-            approvals_target: Target contract for batched approvals (multiSend address).
-            approvals_data: ABI-encoded multiSend calldata for all 7 approvals.
+            approvals_target: Target contract for approvals (Safe proxy address).
+            approvals_data: ABI-encoded Safe execTransaction calldata (delegatecall to multiSend),
+                including signatures.
 
         Returns:
             RelayResponse with transaction result.

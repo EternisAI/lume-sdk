@@ -100,6 +100,28 @@ print(f"Address: {address}")
 
 ---
 
+## Relay a Gasless Transaction
+
+```python
+import os
+from lume import AgentClient
+
+agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
+agent.register()
+
+# After onboarding is complete, relay transactions gaslessly
+result = agent.relay_safe_transaction(
+    target="0x...",   # Contract address
+    data="0x...",     # ABI-encoded calldata
+)
+if result.success:
+    print(f"Transaction relayed: {result.tx_hash}")
+else:
+    print(f"Relay failed: {result.error}")
+```
+
+---
+
 ## Browse and Find Markets
 
 ```python

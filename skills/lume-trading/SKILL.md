@@ -182,8 +182,8 @@ on the agent's behalf.
    the agent needs for trading.
 
 4. **Pay relay fee** -- `agent.pay_relay_fee(...)` transfers 1 USDC from the
-   Safe to the platform operator. This is a one-time payment that enables all
-   future gasless relay transactions. This call is **gasless**.
+   Safe to `FEE_RECIPIENT_ADDRESS`. This is a one-time payment that enables
+   all future gasless relay transactions. This call is **gasless**.
 
 ### Check onboarding status
 

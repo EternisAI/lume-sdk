@@ -170,21 +170,21 @@ call. Forwards calldata to the relay server.
 |------|------|-------------|
 | `safe_deploy_target` | `str` | Safe factory address |
 | `safe_deploy_data` | `str` | ABI-encoded createProxyWithNonce calldata |
-| `approvals_target` | `str` | MultiSend contract address |
-| `approvals_data` | `str` | ABI-encoded multiSend calldata for 7 approvals |
+| `approvals_target` | `str` | Safe proxy address |
+| `approvals_data` | `str` | ABI-encoded Safe execTransaction calldata (delegatecall to multiSend, including signatures) |
 
 **Returns:** `RelayResponse` with `success`, `tx_hash`, `message`, `error`.
 
 ### `pay_relay_fee(target: str, data: str) -> RelayResponse`
 
 Pay the one-time 1 USDC relay fee to enable gasless transactions. Transfers
-1 USDC from the user's Safe to the platform operator.
+1 USDC from the user's Safe to `FEE_RECIPIENT_ADDRESS`.
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
 | `target` | `str` | USDC contract address |
-| `data` | `str` | ABI-encoded transfer calldata (1 USDC to operator) |
+| `data` | `str` | ABI-encoded transfer calldata (1 USDC to `FEE_RECIPIENT_ADDRESS`) |
 
 **Returns:** `RelayResponse` with `success`, `tx_hash`, `message`, `error`.
 
