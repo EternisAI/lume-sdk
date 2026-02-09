@@ -59,18 +59,11 @@ pip install git+https://github.com/EternisAI/lume.git
 
 ### Environment
 
-Set `LUME_ENV` to select the network:
-
-```bash
-# Production (Monad Mainnet, chain_id=143) - default
-export LUME_ENV=prod
-
-# Development (Monad Testnet, chain_id=10143)
-export LUME_ENV=dev
-```
+The SDK defaults to **production** (Monad Mainnet, chain_id=143). No
+environment variable is needed for normal use.
 
 You can override individual settings with environment variables:
-`LUME_API_URL`, `LUME_CHAIN_ID`, `LUME_CTF_EXCHANGE_ADDRESS`,
+`LUME_ENV`, `LUME_API_URL`, `LUME_CHAIN_ID`, `LUME_CTF_EXCHANGE_ADDRESS`,
 `LUME_NEGRISK_EXCHANGE_ADDRESS`, `LUME_FEE_RATE_BPS`.
 
 ### Initialize the agent
@@ -171,9 +164,8 @@ on the agent's behalf.
    agent's Safe wallet address. This is the only step that requires an external
    transaction.
 
-   **What to send:** USDC on Monad
-   - Production: `0x754704Bc059F8C67012fEd69BC8A327a5aafb603` (Monad Mainnet)
-   - Development: `0xA7816f47886d9dB9bD41160b9D22764383b0D2E3` (Monad Testnet)
+   **What to send:** USDC on Monad Mainnet
+   (`0x754704Bc059F8C67012fEd69BC8A327a5aafb603`)
 
    **Where to send:** The agent's proxy wallet address (`agent.proxy_wallet`).
    This address is available after calling `agent.register()`.
