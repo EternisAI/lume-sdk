@@ -313,8 +313,11 @@ def build_relay_fee_calldata(
     # Wrap in Safe execTransaction (CALL to USDC contract)
     safe_address = Web3.to_checksum_address(safe_address)
     if safe_nonce is None:
-        safe = Safe(safe_address, eth_client)
-        safe_nonce = safe.retrieve_nonce()
+        if w3.eth.get_code(safe_address) != b"":
+            safe = Safe(safe_address, eth_client)
+            safe_nonce = safe.retrieve_nonce()
+        else:
+            safe_nonce = 0
 
     safe_tx = SafeTx(
         eth_client,
