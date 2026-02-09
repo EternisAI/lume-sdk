@@ -1025,13 +1025,14 @@ class LumeClient:
     def pay_relay_fee(self, target: str, data: str) -> RelayResponse:
         """Pay the one-time 1 USDC relay fee to enable gasless transactions.
 
-        Transfers 1 USDC from the user's Safe to the platform address
+        Transfers 1 USDC from the user's Safe to FEE_RECIPIENT_ADDRESS
         via /relay-safe. The user must have already registered (Safe deployed
         + approvals completed) and topped up their Safe with USDC.
 
         Args:
-            target: Target contract address (USDC contract).
-            data: ABI-encoded transfer calldata (1 USDC to platform address).
+            target: Safe proxy wallet address.
+            data: ABI-encoded Safe execTransaction calldata (CALL to USDC
+                transfer of 1 USDC to FEE_RECIPIENT_ADDRESS), including signatures.
 
         Returns:
             RelayResponse with transaction result.
