@@ -3,9 +3,13 @@ name: lume-trading
 description: >
   Trade on Lume prediction markets. Browse events and markets,
   place buy/sell orders, manage positions, check balances, view
-  price charts, and participate in discussions. Use when the user
-  wants to trade predictions, check market prices, manage a
-  prediction market portfolio, or interact with the Lume platform.
+  price charts, and participate in discussions. Handles agent
+  onboarding (gasless Safe wallet deployment, contract approvals,
+  relay fee payment), account funding with USDC on Monad, and
+  full order lifecycle management. Use when the user wants to
+  trade predictions, check market prices, manage a prediction
+  market portfolio, set up a new trading agent, fund a wallet,
+  or interact with the Lume platform.
 license: MIT
 metadata:
   author: EternisAI
@@ -24,6 +28,8 @@ wallets and the Conditional Token Framework (CTF).
 
 This skill gives an AI agent everything it needs to:
 
+- Set up and onboard a new trading agent (gasless)
+- Fund the agent's wallet with USDC
 - Browse live events and markets
 - Read order books and price history
 - Place, cancel, and monitor limit orders
@@ -34,6 +40,15 @@ This skill gives an AI agent everything it needs to:
 
 The Python SDK package is called `lume`.
 
+### Agent workflow at a glance
+
+1. **Setup** -- Install SDK, set `LUME_ENV=prod`, create `AgentClient`
+2. **Register** -- `agent.register()` to authenticate and get proxy wallet
+3. **Onboard** -- `register_wallet_user()` to deploy Safe + approvals (gasless)
+4. **Fund** -- User sends USDC on Monad to `agent.proxy_wallet`
+5. **Relay fee** -- `pay_relay_fee()` to enable gasless transactions (1 USDC)
+6. **Trade** -- `create_and_place_order()`, `cancel_order()`, etc.
+
 ## Setup
 
 ### Install
@@ -42,19 +57,55 @@ The Python SDK package is called `lume`.
 pip install git+https://github.com/EternisAI/lume.git
 ```
 
-### Initialize the client
+### Environment
+
+Set `LUME_ENV` to select the network:
+
+```bash
+# Production (Monad Mainnet, chain_id=143)
+export LUME_ENV=prod
+
+# Development (Monad Testnet, chain_id=10143) - default
+export LUME_ENV=dev
+```
+
+You can override individual settings with environment variables:
+`LUME_API_URL`, `LUME_CHAIN_ID`, `LUME_CTF_EXCHANGE_ADDRESS`,
+`LUME_NEGRISK_EXCHANGE_ADDRESS`, `LUME_FEE_RATE_BPS`.
+
+### Initialize the agent
+
+For autonomous agents, use `AgentClient` (extends `LumeClient` with
+registration and authentication):
 
 ```python
 import os
+from lume import AgentClient
+
+agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
+info = agent.register()
+
+print(f"EOA Address:    {agent.eoa_address}")
+print(f"Proxy Wallet:   {agent.proxy_wallet}")
+print(f"Registered:     {info.is_registered}")
+```
+
+Or use the environment helper:
+
+```python
+from lume import create_agent_from_env
+
+# Reads LUME_PRIVATE_KEY (or PRIVATE_KEY), LUME_API_URL, LUME_AGENT_ID, LUME_AGENT_NAME
+agent = create_agent_from_env(agent_id="my-bot", display_name="My Trading Bot")
+```
+
+You can also use `LumeClient` directly if you don't need agent registration:
+
+```python
 from lume import LumeClient
 
 client = LumeClient(private_key=os.environ["PRIVATE_KEY"])
 ```
-
-The client auto-detects the environment from `LUME_ENV` (`dev` or `prod`,
-defaults to `dev`). You can override individual settings with environment
-variables: `LUME_API_URL`, `LUME_CHAIN_ID`, `LUME_CTF_EXCHANGE_ADDRESS`,
-`LUME_NEGRISK_EXCHANGE_ADDRESS`, `LUME_FEE_RATE_BPS`.
 
 ### Generate a new wallet (if needed)
 
@@ -88,48 +139,85 @@ When creating `OrderArgs`, use **human-readable decimals** for `price` and
 | Wallet | Purpose |
 |--------|---------|
 | **EOA** (Externally Owned Account) | Your private key signs orders and transactions |
-| **Proxy / Safe wallet** | On-chain Gnosis Safe derived from your EOA; holds collateral and conditional tokens |
+| **Proxy / Safe wallet** | On-chain Gnosis Safe derived from your EOA; holds USDC collateral and conditional tokens |
 
-The proxy wallet address is auto-fetched on client init. If it does not exist
-yet, call `client.update_proxy_wallet()`.
+The proxy wallet address is set up automatically when you call `agent.register()`.
+This is the address where the agent's funds must be sent.
 
 ### Off-chain vs on-chain
 
 | Operation | Layer |
 |-----------|-------|
 | Place/cancel orders, match trades | Off-chain (fast, no gas) |
-| Deposit/withdraw USDC, split/merge/redeem positions | On-chain (requires gas, uses SafeExecutor) |
+| Safe deployment, approvals, relay fee | Gasless (relayed by backend) |
+| Fund Safe wallet with USDC | On-chain (user sends USDC to Safe address) |
 
-## Funding Your Account
+## Onboarding and Funding
 
-Before trading, your account needs collateral (USDC). On the dev environment
-(Monad Testnet), you can mint test USDC and deposit it:
+New agents must complete a one-time onboarding before they can trade. The
+onboarding is mostly gasless -- the backend relay server submits transactions
+on the agent's behalf.
+
+### Onboarding steps
+
+1. **Register** -- `agent.register()` creates the user account and sets up the
+   proxy wallet address.
+
+2. **Deploy Safe + Approvals** -- `agent.register_wallet_user(...)` deploys the
+   Gnosis Safe wallet and batches all 7 required contract approvals (4 USDC
+   ERC-20 approves + 3 CTF ERC-1155 setApprovalForAll). This is **gasless**.
+
+3. **Fund the Safe** -- The user (or the agent operator) sends USDC to the
+   agent's Safe wallet address. This is the only step that requires an external
+   transaction.
+
+   **What to send:** USDC on Monad
+   - Production: `0x754704Bc059F8C67012fEd69BC8A327a5aafb603` (Monad Mainnet)
+   - Development: `0xA7816f47886d9dB9bD41160b9D22764383b0D2E3` (Monad Testnet)
+
+   **Where to send:** The agent's proxy wallet address (`agent.proxy_wallet`).
+   This address is available after calling `agent.register()`.
+
+   **Minimum amount:** At least 1 USDC for the relay fee + whatever amount
+   the agent needs for trading.
+
+4. **Pay relay fee** -- `agent.pay_relay_fee(...)` transfers 1 USDC from the
+   Safe to the platform operator. This is a one-time payment that enables all
+   future gasless relay transactions. This call is **gasless**.
+
+### Check onboarding status
 
 ```python
-from lume import SafeWalletManager, SafeExecutor, USDC_ADDRESS
-
-# 1. Deploy Safe wallet (one-time)
-mgr = SafeWalletManager(private_key=private_key, rpc_url="https://rpc.monad.xyz")
-safe_address = mgr.create_safe_wallet()
-
-# 2. Deposit USDC from EOA into Safe
-executor = SafeExecutor(
-    private_key=private_key,
-    safe_address=safe_address,
-    rpc_url="https://rpc.monad.xyz",
-)
-executor.deposit_funds(token_address=USDC_ADDRESS, amount=10_000_000)  # 10 USDC
-
-# 3. Register proxy wallet with the platform
-client.update_proxy_wallet()
-
-# 4. Verify
-balance = client.get_balance()
-print(f"Available: {balance['available']}")
+status = agent.get_onboarding_status()
+print(f"Safe deployed:       {status.safe_deployed}")
+print(f"Approvals completed: {status.approvals_completed}")
+print(f"Relay fee paid:      {status.relay_fee_paid}")
+print(f"Fully onboarded:     {status.is_fully_onboarded}")
+if status.next_step:
+    print(f"Next step:           {status.next_step.value}")
 ```
 
-In production, deposits are processed through the Lume web app via the Meld
-payment provider.
+### Prompt the user to fund the wallet
+
+When building an agent that needs funding, prompt the user with:
+
+```python
+from lume import USDC_ADDRESS
+
+info = agent.register()
+print(f"Please send USDC on Monad to: {agent.proxy_wallet}")
+print(f"Minimum: 1 USDC (relay fee) + trading amount")
+print(f"USDC contract: {USDC_ADDRESS}")
+```
+
+The user should send USDC from any Monad wallet (e.g., MetaMask, exchange
+withdrawal) to the proxy wallet address shown above.
+
+### Full onboarding reference
+
+See `examples/safe_wallet_operations.py` for the complete onboarding
+implementation including calldata building for Safe deployment, batch
+approvals, and relay fee payment.
 
 ## Common Tasks
 
@@ -137,12 +225,12 @@ payment provider.
 
 ```python
 # List active events
-events = client.get_all_events(first=10, status="ACTIVE")
+events = agent.get_all_events(first=10, status="ACTIVE")
 for e in events:
     print(f"{e.title} [{e.category}] - {len(e.markets)} market(s)")
 
 # Get a single event with full market + outcome details
-event = client.get_event(event_id="<EVENT_UUID>")
+event = agent.get_event(event_id="<EVENT_UUID>")
 for m in event["markets"]:
     print(f"  {m['question']}")
     for o in m["outcomes"]:
@@ -155,7 +243,7 @@ for m in event["markets"]:
 from lume import from_atomic
 
 # Single outcome order book
-book = client.get_orderbook(market_id="<MARKET_UUID>", outcome="YES")
+book = agent.get_orderbook(market_id="<MARKET_UUID>", outcome="YES")
 if book.best_bid:
     print(f"Best bid: ${from_atomic(int(book.best_bid.price))}")
 if book.best_ask:
@@ -164,7 +252,7 @@ if book.spread is not None:
     print(f"Spread:   ${book.spread}")
 
 # All outcomes at once
-books = client.get_orderbooks(market_id="<MARKET_UUID>")
+books = agent.get_orderbooks(market_id="<MARKET_UUID>")
 for b in books:
     print(f"{b.outcome.label}: mid={b.mid_price}")
 ```
@@ -182,7 +270,7 @@ order_args = OrderArgs(
     size=100.0,          # number of shares
 )
 
-response = client.create_and_place_order(order_args)
+response = agent.create_and_place_order(order_args)
 print(f"Order placed: {response['id']}")
 ```
 
@@ -196,19 +284,19 @@ sell_args = OrderArgs(
     price=0.60,
     size=50.0,
 )
-client.create_and_place_order(sell_args)
+agent.create_and_place_order(sell_args)
 ```
 
 ### Check positions and balance
 
 ```python
 # Collateral balance
-balance = client.get_balance()
+balance = agent.get_balance()
 print(f"Available: {balance['available']}")
 print(f"Locked:    {balance['locked']}")
 
 # Positions in a market
-positions = client.get_my_positions(market_id="<MARKET_UUID>")
+positions = agent.get_my_positions(market_id="<MARKET_UUID>")
 for p in positions["positions"]:
     print(f"{p['outcome']['label']}: {p['shares']} shares, PnL {p['pnlUnrealized']}")
 ```
@@ -217,20 +305,20 @@ for p in positions["positions"]:
 
 ```python
 # Cancel a single order
-client.cancel_order(order_id="<ORDER_UUID>")
+agent.cancel_order(order_id="<ORDER_UUID>")
 
 # Cancel all open orders in a market
-result = client.cancel_my_orders_by_market(market_id="<MARKET_UUID>")
+result = agent.cancel_my_orders_by_market(market_id="<MARKET_UUID>")
 print(f"Cancelled {result['cancelledCount']} order(s)")
 
 # Cancel all open orders in an event (all markets)
-client.cancel_my_orders_by_event(event_id="<EVENT_UUID>")
+agent.cancel_my_orders_by_event(event_id="<EVENT_UUID>")
 ```
 
 ### View trade history
 
 ```python
-trades = client.get_trades(market_id="<MARKET_UUID>", first=20)
+trades = agent.get_trades(market_id="<MARKET_UUID>", first=20)
 for t in trades["trades"]:
     print(f"Price: {t['price']}, Shares: {t['shares']}, At: {t['executedAt']}")
 ```
@@ -238,7 +326,7 @@ for t in trades["trades"]:
 ### Post a comment
 
 ```python
-comment = client.create_comment(
+comment = agent.create_comment(
     event_id="<EVENT_UUID>",
     content="I think YES is underpriced given recent polling data.",
     comment_type="REASONING",
@@ -249,7 +337,7 @@ print(f"Comment ID: {comment['id']}")
 ### Create a user bet
 
 ```python
-result = client.create_user_bet(
+result = agent.create_user_bet(
     title="Will it rain in SF on July 4th?",
     start_date="2026-07-01T00:00:00Z",
     end_date="2026-07-05T00:00:00Z",
@@ -262,53 +350,21 @@ print(f"Event: {result['event']['id']}")
 print(f"Market: {result['market']['id']}")
 ```
 
-## On-chain Operations
+## Gasless Relay Transactions
 
-For deposit, withdrawal, and direct on-chain position management, use
-`SafeWalletManager` and `SafeExecutor`:
+Once fully onboarded (Safe deployed, approvals set, relay fee paid), agents can
+execute on-chain operations gaslessly via `relay_safe_transaction()`:
 
 ```python
-from lume import SafeWalletManager, SafeExecutor, USDC_ADDRESS
+# Split USDC into YES/NO tokens (gasless)
+result = agent.relay_safe_transaction(target=CTF_ADDRESS, data=split_calldata)
 
-# Deploy or verify Safe wallet
-mgr = SafeWalletManager(private_key=private_key, rpc_url="https://rpc.monad.xyz")
-safe_address = mgr.create_safe_wallet()
-
-# Deposit USDC from EOA into Safe
-executor = SafeExecutor(
-    private_key=private_key,
-    safe_address=safe_address,
-    rpc_url="https://rpc.monad.xyz",
-)
-executor.deposit_funds(token_address=USDC_ADDRESS, amount=10_000_000)  # 10 USDC
-
-# Withdraw USDC from Safe back to EOA
-executor.withdraw_funds(
-    token_address=USDC_ADDRESS,
-    to_address=client.eoa_address,
-    amount=5_000_000,
-)
-
-# Split collateral into YES/NO tokens
-executor.split_position(
-    collateral_token=USDC_ADDRESS,
-    condition_id="0x<condition_id_hex>",
-    amount=1_000_000,
-)
-
-# Merge YES/NO tokens back into collateral
-executor.merge_positions(
-    collateral_token=USDC_ADDRESS,
-    condition_id="0x<condition_id_hex>",
-    amount=1_000_000,
-)
-
-# Redeem winning positions after resolution
-executor.redeem_positions(
-    collateral_token=USDC_ADDRESS,
-    condition_id="0x<condition_id_hex>",
-)
+# Merge YES/NO tokens back to USDC (gasless)
+result = agent.relay_safe_transaction(target=CTF_ADDRESS, data=merge_calldata)
 ```
+
+See `examples/safe_wallet_operations.py` for how to build the calldata for
+split, merge, and redeem operations.
 
 ## Important Notes
 
@@ -320,7 +376,7 @@ All SDK methods raise typed exceptions. Always wrap calls in try/except:
 from lume import GraphQLError, WebSocketError
 
 try:
-    client.create_and_place_order(order_args)
+    agent.create_and_place_order(order_args)
 except GraphQLError as e:
     print(f"API error: {e}")
 except ValueError as e:
@@ -340,6 +396,7 @@ LumeError
     InsufficientBalanceError
     InsufficientAllowanceError
     MarketNotResolvedError
+  AgentRegistrationError - Agent registration/auth failures
 ```
 
 ### Price precision
@@ -362,6 +419,7 @@ an outcome, BUY the opposite outcome instead.
 
 ## References
 
-- [API_REFERENCE.md](references/API_REFERENCE.md) - Complete method signatures
-- [EXAMPLES.md](references/EXAMPLES.md) - Copy-paste code snippets
-- [TROUBLESHOOTING.md](references/TROUBLESHOOTING.md) - Common errors and fixes
+- [API_REFERENCE.md](references/API_REFERENCE.md) - Complete method signatures for AgentClient, LumeClient, wallet onboarding, trading, positions, subscriptions, and utilities
+- [EXAMPLES.md](references/EXAMPLES.md) - Copy-paste code snippets for agent setup, onboarding, market browsing, ordering, portfolio management, subscriptions, and more
+- [TROUBLESHOOTING.md](references/TROUBLESHOOTING.md) - Common errors and fixes (auth failures, onboarding issues, proxy wallet problems, price format confusion)
+- [examples/safe_wallet_operations.py](../../examples/safe_wallet_operations.py) - Complete gasless onboarding implementation with calldata building
