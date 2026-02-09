@@ -54,7 +54,7 @@ The Python SDK package is called `lume`.
 ### Install
 
 ```bash
-pip install git+https://github.com/EternisAI/lume.git
+pip install git+https://github.com/EternisAI/lume-sdk.git
 ```
 
 ### Environment

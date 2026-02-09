@@ -7,13 +7,13 @@ Python SDK for trading on [Lume](https://lume.com) prediction markets. Provides 
 From GitHub:
 
 ```bash
-pip install git+https://github.com/EternisAI/lume.git
+pip install git+https://github.com/EternisAI/lume-sdk.git
 ```
 
 Or with uv:
 
 ```bash
-uv pip install git+https://github.com/EternisAI/lume.git
+uv pip install git+https://github.com/EternisAI/lume-sdk.git
 ```
 
 From a local clone:

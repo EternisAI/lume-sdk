@@ -285,7 +285,7 @@ print(f"Safe ready at: {safe_address}")
 Install from the repository:
 
 ```bash
-pip install git+https://github.com/EternisAI/lume.git
+pip install git+https://github.com/EternisAI/lume-sdk.git
 ```
 
 If developing locally:

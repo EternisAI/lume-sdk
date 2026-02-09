@@ -24,8 +24,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/EternisAI/lume"
-Repository = "https://github.com/EternisAI/lume"
+Homepage = "https://github.com/EternisAI/lume-sdk"
+Repository = "https://github.com/EternisAI/lume-sdk"
 
 [project.optional-dependencies]
 test = [
