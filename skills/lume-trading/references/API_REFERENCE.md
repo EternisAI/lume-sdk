@@ -183,8 +183,8 @@ Pay the one-time 1 USDC relay fee to enable gasless transactions. Transfers
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| `target` | `str` | USDC contract address |
-| `data` | `str` | ABI-encoded transfer calldata (1 USDC to `FEE_RECIPIENT_ADDRESS`) |
+| `target` | `str` | Safe proxy wallet address |
+| `data` | `str` | ABI-encoded Safe execTransaction calldata (CALL to USDC transfer of 1 USDC to `FEE_RECIPIENT_ADDRESS`, including signatures) |
 
 **Returns:** `RelayResponse` with `success`, `tx_hash`, `message`, `error`.
 

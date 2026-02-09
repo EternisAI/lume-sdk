@@ -283,25 +283,65 @@ def build_approvals_calldata(
     return safe_address, exec_tx_data
 
 
-def build_relay_fee_calldata(w3: Web3) -> tuple[str, str]:
-    """Build USDC transfer calldata for the 1 USDC relay fee.
+def build_relay_fee_calldata(
+    w3: Web3,
+    safe_address: str,
+    owner_private_key: str,
+    rpc_url: str,
+    safe_nonce: int | None = None,
+) -> tuple[str, str]:
+    """Build Safe execTransaction calldata for the 1 USDC relay fee.
 
     Returns:
-        (target, data) tuple where target is the USDC address
-        and data is the ABI-encoded transfer calldata.
+        (target, data) tuple where target is the Safe address
+        and data is the ABI-encoded execTransaction calldata.
     """
+    eth_client = EthereumClient(rpc_url)
+    owner_address = Web3.to_checksum_address(Account.from_key(owner_private_key).address)
+
     usdc_contract = w3.eth.contract(
         address=Web3.to_checksum_address(USDC_ADDRESS),
         abi=ERC20_TRANSFER_ABI,
     )
 
     relay_fee = to_atomic(1.0)  # 1 USDC
-    calldata = usdc_contract.encode_abi(
+    transfer_data = usdc_contract.encode_abi(
         abi_element_identifier="transfer",
         args=[Web3.to_checksum_address(FEE_RECIPIENT_ADDRESS), relay_fee],
     )
 
-    return USDC_ADDRESS, calldata
+    # Wrap in Safe execTransaction (CALL to USDC contract)
+    safe_address = Web3.to_checksum_address(safe_address)
+    if safe_nonce is None:
+        if w3.eth.get_code(safe_address) != b"":
+            safe = Safe(safe_address, eth_client)
+            safe_nonce = safe.retrieve_nonce()
+        else:
+            safe_nonce = 0
+
+    safe_tx = SafeTx(
+        eth_client,
+        safe_address,
+        Web3.to_checksum_address(USDC_ADDRESS),
+        0,
+        bytes.fromhex(transfer_data[2:]),
+        0,  # CALL (not delegatecall)
+        safe_tx_gas=0,
+        base_gas=0,
+        gas_price=0,
+        gas_token=NULL_ADDRESS,
+        refund_receiver=NULL_ADDRESS,
+        signatures=b"",
+        safe_nonce=safe_nonce,
+        safe_version=SAFE_TX_VERSION,
+        chain_id=w3.eth.chain_id,
+    )
+    safe_tx.sign(owner_private_key)
+    exec_tx_data = safe_tx.w3_tx.build_transaction(
+        {"from": owner_address, "gas": 1}
+    )["data"]
+
+    return safe_address, exec_tx_data
 
 
 # =============================================================================
@@ -460,7 +500,9 @@ def main():
         print_section("Step 3: Pay Relay Fee (gasless)")
         print(f"Paying 1 USDC relay fee to {FEE_RECIPIENT_ADDRESS}...")
 
-        fee_target, fee_data = build_relay_fee_calldata(w3)
+        fee_target, fee_data = build_relay_fee_calldata(
+            w3, client.proxy_wallet, private_key, RPC_URL
+        )
         result = client.pay_relay_fee(target=fee_target, data=fee_data)
         print(f"  Success: {result.success}")
         if result.tx_hash:
