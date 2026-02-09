@@ -100,39 +100,17 @@ print(f"Address: {address}")
 
 ---
 
-## Check Onboarding Status
-
-```python
-import os
-from lume import LumeClient
-
-client = LumeClient(private_key=os.environ["PRIVATE_KEY"])
-
-status = client.get_onboarding_status()
-if status is None:
-    print("Not a wallet user (or onboarding query unavailable)")
-elif status.is_fully_onboarded:
-    print("Fully onboarded - ready to trade!")
-else:
-    print(f"Safe deployed:       {status.safe_deployed}")
-    print(f"Approvals completed: {status.approvals_completed}")
-    print(f"Relay fee paid:      {status.relay_fee_paid}")
-    print(f"Next step:           {status.next_step}")
-    print(f"\nSafe wallet address to fund: {client.proxy_wallet}")
-```
-
----
-
 ## Relay a Gasless Transaction
 
 ```python
 import os
-from lume import LumeClient
+from lume import AgentClient
 
-client = LumeClient(private_key=os.environ["PRIVATE_KEY"])
+agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
+agent.register()
 
 # After onboarding is complete, relay transactions gaslessly
-result = client.relay_safe_transaction(
+result = agent.relay_safe_transaction(
     target="0x...",   # Contract address
     data="0x...",     # ABI-encoded calldata
 )
