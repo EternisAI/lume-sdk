@@ -37,7 +37,7 @@ load_dotenv()
 # =============================================================================
 
 PRIVATE_KEY = os.getenv("PRIVATE_KEY", "")
-RPC_URL = os.getenv("RPC_URL", "https://testnet-rpc.monad.xyz")
+RPC_URL = os.getenv("RPC_URL", "")
 
 # Condition ID for split/merge - get this from a Lume market
 CONDITION_ID = os.getenv("CONDITION_ID", "")
@@ -359,6 +359,9 @@ def main():
     private_key = PRIVATE_KEY if PRIVATE_KEY.startswith("0x") else f"0x{PRIVATE_KEY}"
 
     config = get_config_with_env_overrides()
+    global RPC_URL
+    if not RPC_URL:
+        RPC_URL = config.rpc_url
     print_section("Configuration")
     print(f"Chain ID:              {config.chain_id}")
     print(f"RPC URL:               {RPC_URL}")

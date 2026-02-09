@@ -371,7 +371,7 @@ find the user's trading context. This can happen if:
    `https://server-graphql-dev.up.railway.app/query`
 
 3. For prod environment, the default URL is:
-   `https://server-graphql-prod.up.railway.app`
+   `https://server-graphql-prod.up.railway.app/query`
 
 4. If using a custom URL, ensure it includes the path (e.g., `/query`).
 

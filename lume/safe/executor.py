@@ -28,7 +28,7 @@ from .types import Operation, PositionBalances, SafeCall
 
 def _load_abi(filename: str) -> list:
     """Load ABI from the abis folder."""
-    abis_dir = Path(__file__).parent.parent.parent / "abis"
+    abis_dir = Path(__file__).parent.parent / "abis"
     with open(abis_dir / filename) as f:
         return json.load(f)
 

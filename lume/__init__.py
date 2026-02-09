@@ -11,6 +11,7 @@ from lume.client import LumeClient
 from lume.constants import (
     CTF_ADDRESS,
     CTF_EXCHANGE_ADDRESS,
+    DEFAULT_RPC_URL,
     FEE_RECIPIENT_ADDRESS,
     LUME_OPERATOR_ADDRESS,
     MONAD_MAINNET_CHAIN_ID,
@@ -92,6 +93,7 @@ __all__ = [
     # Constants
     "CTF_ADDRESS",
     "CTF_EXCHANGE_ADDRESS",
+    "DEFAULT_RPC_URL",
     "FEE_RECIPIENT_ADDRESS",
     "LUME_OPERATOR_ADDRESS",
     "MONAD_MAINNET_CHAIN_ID",

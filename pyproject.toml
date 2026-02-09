@@ -1,5 +1,5 @@
 [project]
-name = "lume"
+name = "lume-sdk"
 version = "0.1.0"
 description = "Python SDK for Lume prediction markets"
 readme = "README.md"
@@ -37,6 +37,9 @@ test = [
 
 [tool.setuptools.packages.find]
 include = ["lume*"]
+
+[tool.setuptools.package-data]
+lume = ["abis/*.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -1,8 +1,8 @@
 """Constants for Lume.
 
 This module supports environment-based defaults controlled by `LUME_ENV`:
-- `dev` (default) - Monad Testnet (chain_id=10143)
-- `prod` - Monad Mainnet (chain_id=143)
+- `prod` (default) - Monad Mainnet (chain_id=143)
+- `dev` - Monad Testnet (chain_id=10143)
 
 IMPORTANT: This SDK only supports Monad networks:
 - Monad Testnet: chain_id=10143
@@ -10,6 +10,7 @@ IMPORTANT: This SDK only supports Monad networks:
 
 You can also override individual fields via environment variables:
 - `LUME_API_URL`
+- `LUME_RPC_URL`
 - `LUME_CHAIN_ID`
 - `LUME_CTF_EXCHANGE_ADDRESS`
 - `LUME_NEGRISK_EXCHANGE_ADDRESS`
@@ -34,6 +35,7 @@ LumeEnv = Literal["dev", "prod"]
 @dataclass(frozen=True, slots=True)
 class LumeEnvConfig:
     api_url: str
+    rpc_url: str
     chain_id: int
     ctf_exchange_address: str
     negrisk_exchange_address: str
@@ -54,6 +56,7 @@ class LumeEnvConfig:
 # NOTE: DEV_CONFIG uses Monad Testnet addresses.
 DEV_CONFIG = LumeEnvConfig(
     api_url="https://server-graphql-dev.up.railway.app/query",
+    rpc_url="https://testnet-rpc.monad.xyz",
     chain_id=10143,
     ctf_exchange_address="0x4fEa4E2B6B90f8940ff9A5C7dd75c1299584522D",
     negrisk_exchange_address="0x2cCE4F55DAcab307b48D4d8C1139F1425cCF6759",
@@ -71,6 +74,7 @@ DEV_CONFIG = LumeEnvConfig(
 # NOTE: PROD_CONFIG uses Monad Mainnet addresses.
 PROD_CONFIG = LumeEnvConfig(
     api_url="https://server-graphql-prod.up.railway.app/query",
+    rpc_url="https://rpc.monad.xyz",
     chain_id=143,
     ctf_exchange_address="0xebe539947016C99D59057Cc68cf9718762Da06E2",
     negrisk_exchange_address="0xD93b8F247893243b56DD56BD996a7677C8050561",
@@ -122,6 +126,7 @@ def get_config_with_env_overrides() -> LumeEnvConfig:
     cfg = get_default_config()
 
     api_url = _parse_str_env("LUME_API_URL")
+    rpc_url = _parse_str_env("LUME_RPC_URL")
     chain_id = _parse_int_env("LUME_CHAIN_ID")
     ctf_exchange_address = _parse_str_env("LUME_CTF_EXCHANGE_ADDRESS")
     negrisk_exchange_address = _parse_str_env("LUME_NEGRISK_EXCHANGE_ADDRESS")
@@ -131,6 +136,7 @@ def get_config_with_env_overrides() -> LumeEnvConfig:
     cfg = replace(
         cfg,
         api_url=api_url if api_url is not None else cfg.api_url,
+        rpc_url=rpc_url if rpc_url is not None else cfg.rpc_url,
         chain_id=chain_id if chain_id is not None else cfg.chain_id,
         ctf_exchange_address=(
             ctf_exchange_address
@@ -173,6 +179,7 @@ _SELECTED_CONFIG = get_config_with_env_overrides()
 
 # Default values
 DEFAULT_API_URL = _SELECTED_CONFIG.api_url
+DEFAULT_RPC_URL = _SELECTED_CONFIG.rpc_url
 DEFAULT_CHAIN_ID = _SELECTED_CONFIG.chain_id
 
 # Exchange addresses
