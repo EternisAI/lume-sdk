@@ -381,3 +381,106 @@ find the user's trading context. This can happen if:
      -H "Content-Type: application/json" \
      -d '{"query":"{ __typename }"}'
    ```
+
+---
+
+## ValueError: Failed to decrypt keystore after 3 attempts
+
+**Symptom:** `create_agent_from_env()` raises `ValueError` after 3 password
+prompts.
+
+**Cause:** The password entered does not match the one used when the keystore
+was created.
+
+**Fix:**
+
+1. Try again carefully -- passwords are case-sensitive.
+2. If you've forgotten the password, delete the keystore and generate a new
+   wallet:
+   ```bash
+   rm ~/.lume/keystore.json
+   ```
+   Then run `create_agent_from_env()` again. Note: this generates a **new**
+   wallet with a different address. Any funds on the old address are only
+   recoverable if you know the original password or private key.
+
+3. If you have the private key backed up elsewhere, set it via env var to
+   bypass the keystore entirely:
+   ```bash
+   export PRIVATE_KEY="your_hex_key"
+   ```
+
+---
+
+## ValueError: Passwords do not match
+
+**Symptom:** When creating a new keystore, the confirmation password does not
+match.
+
+**Cause:** A typo in the password or confirmation prompt.
+
+**Fix:** Run `create_agent_from_env()` again and enter matching passwords at
+both prompts.
+
+---
+
+## Keystore file permission issues
+
+**Symptom:** `PermissionError` when reading or writing `~/.lume/keystore.json`.
+
+**Cause:** The keystore file or directory has restrictive permissions set by
+another user, or the `~/.lume/` directory does not exist and cannot be created.
+
+**Fix:**
+
+1. Check permissions:
+   ```bash
+   ls -la ~/.lume/
+   ```
+   The directory should be mode `700` (`drwx------`) and the file mode `600`
+   (`-rw-------`), both owned by your user.
+
+2. Fix permissions if needed:
+   ```bash
+   chmod 700 ~/.lume
+   chmod 600 ~/.lume/keystore.json
+   ```
+
+3. Use a custom path if the default location is not writable:
+   ```python
+   agent = create_agent_from_env(keystore_path="/tmp/my-keystore.json")
+   ```
+   Or via environment variable:
+   ```bash
+   export LUME_KEYSTORE_PATH="/path/to/keystore.json"
+   ```
+
+---
+
+## Agent uses a different address after restart
+
+**Symptom:** The agent's EOA address changes between runs.
+
+**Cause:** The agent is generating a new wallet each time instead of reusing an
+existing one. This happens if:
+- `PRIVATE_KEY` is not set and keystore is disabled (`use_keystore=False`)
+- The keystore file was deleted between runs
+
+**Fix:**
+
+1. Use the encrypted keystore (default behavior):
+   ```python
+   agent = create_agent_from_env()  # use_keystore=True by default
+   ```
+
+2. Or set the private key explicitly:
+   ```bash
+   export PRIVATE_KEY="your_hex_key"
+   ```
+
+3. Verify the keystore exists:
+   ```python
+   from lume import keystore_exists, DEFAULT_KEYSTORE_PATH
+   print(f"Keystore exists: {keystore_exists()}")
+   print(f"Path: {DEFAULT_KEYSTORE_PATH}")
+   ```

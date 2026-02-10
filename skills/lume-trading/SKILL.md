@@ -66,49 +66,68 @@ You can override individual settings with environment variables:
 `LUME_ENV`, `LUME_API_URL`, `LUME_CHAIN_ID`, `LUME_CTF_EXCHANGE_ADDRESS`,
 `LUME_NEGRISK_EXCHANGE_ADDRESS`, `LUME_FEE_RATE_BPS`.
 
-### Initialize the agent
+### Initialize the agent — IMPORTANT: Follow this procedure
 
-For autonomous agents, use `AgentClient` (extends `LumeClient` with
-registration and authentication):
+Before ANY trading operation, you MUST resolve the agent's private key. Follow
+this priority chain **in order** — stop at the first one that succeeds:
+
+#### Priority 1: Encrypted keystore (highest)
+
+Check if `~/.lume/keystore.json` exists (or `LUME_KEYSTORE_PATH` env var).
+Since `getpass` does not work in non-interactive shells, you MUST ask the user
+for their password using `AskUserQuestion`, then decrypt programmatically:
+
+```python
+from lume import keystore_exists, load_keystore, decrypt_private_key
+
+if keystore_exists():
+    # keystore found — ASK the user for their password via AskUserQuestion,
+    # then decrypt:
+    keystore = load_keystore()
+    private_key = decrypt_private_key(keystore, password)  # password from user
+```
+
+If decryption fails (`ValueError`), tell the user the password was wrong and
+ask again (up to 3 attempts).
+
+#### Priority 2: Environment variable
+
+If no keystore exists, check `LUME_PRIVATE_KEY` or `PRIVATE_KEY`:
 
 ```python
 import os
-from lume import AgentClient
-
-agent = AgentClient(private_key=os.environ["PRIVATE_KEY"])
-info = agent.register()
-
-print(f"EOA Address:    {agent.eoa_address}")
-print(f"Proxy Wallet:   {agent.proxy_wallet}")
-print(f"Registered:     {info.is_registered}")
+private_key = os.getenv("LUME_PRIVATE_KEY") or os.getenv("PRIVATE_KEY")
 ```
 
-Or use the environment helper:
+#### Priority 3: Generate new wallet
+
+If neither keystore nor env var is available, generate a new wallet, ask the
+user to create a password (with confirmation), encrypt, and save:
 
 ```python
-from lume import create_agent_from_env
-
-# Reads LUME_PRIVATE_KEY (or PRIVATE_KEY), LUME_API_URL, LUME_AGENT_ID, LUME_AGENT_NAME
-agent = create_agent_from_env(agent_id="my-bot", display_name="My Trading Bot")
-```
-
-You can also use `LumeClient` directly if you don't need agent registration:
-
-```python
-from lume import LumeClient
-
-client = LumeClient(private_key=os.environ["PRIVATE_KEY"])
-```
-
-### Generate a new wallet (if needed)
-
-```python
-from lume import generate_wallet
+from lume import generate_wallet, encrypt_private_key, save_keystore
 
 private_key, address = generate_wallet()
-print(f"Address: {address}")
-# Save private_key securely
+# ASK user to provide a password via AskUserQuestion
+keystore = encrypt_private_key(private_key, password)
+save_keystore(keystore)
 ```
+
+#### Create the AgentClient
+
+Once you have the `private_key`, create the agent directly:
+
+```python
+from lume import AgentClient
+
+agent = AgentClient(private_key=private_key, auto_register=True)
+print(f"EOA Address:  {agent.eoa_address}")
+print(f"Proxy Wallet: {agent.proxy_wallet}")
+```
+
+> **Note:** Do NOT use `create_agent_from_env()` from within this skill because
+> its `getpass` prompts fail in non-interactive shells. Always resolve the key
+> yourself using the procedure above, then pass it to `AgentClient` directly.
 
 ## Key Concepts
 

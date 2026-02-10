@@ -29,12 +29,24 @@ Example:
 
 from __future__ import annotations
 
+import getpass
 from dataclasses import dataclass
 from typing import Any, Optional
+
+from eth_account import Account
 
 from lume.client import LumeClient
 from lume.constants import SIGNATURE_TYPE_POLY_GNOSIS_SAFE, get_config_with_env_overrides
 from lume.exceptions import GraphQLError
+from lume.utils import (
+    DEFAULT_KEYSTORE_PATH,
+    decrypt_private_key,
+    encrypt_private_key,
+    generate_wallet,
+    keystore_exists,
+    load_keystore,
+    save_keystore,
+)
 
 
 class AgentRegistrationError(GraphQLError):
@@ -326,38 +338,108 @@ class AgentClient(LumeClient):
             return False
 
 
+def _resolve_private_key_interactive(keystore_path: str) -> str:
+    """Resolve a private key interactively via keystore.
+
+    If a keystore file exists at *keystore_path*, the user is prompted for the
+    password (up to 3 attempts).  Otherwise a new wallet is generated, the user
+    is asked to create a password (with confirmation), and the encrypted
+    keystore is persisted.
+
+    Returns:
+        Hex private key **without** the ``0x`` prefix.
+
+    Raises:
+        ValueError: After 3 failed password attempts or mismatched confirmation.
+    """
+
+    if keystore_exists(keystore_path):
+        keystore = load_keystore(keystore_path)
+        for attempt in range(1, 4):
+            password = getpass.getpass(
+                f"Enter keystore password ({attempt}/3): "
+            )
+            try:
+                private_key = decrypt_private_key(keystore, password)
+                address = Account.from_key(private_key).address
+                print(f"Wallet loaded: {address}")
+                print(f"Keystore: {keystore_path}")
+                return private_key
+            except ValueError:
+                if attempt < 3:
+                    print("Incorrect password, try again.")
+        raise ValueError("Failed to decrypt keystore after 3 attempts")
+
+    # No existing keystore — generate a new wallet
+    private_key, address = generate_wallet()
+
+    password = getpass.getpass("Create keystore password: ")
+    password_confirm = getpass.getpass("Confirm keystore password: ")
+    if password != password_confirm:
+        raise ValueError("Passwords do not match")
+
+    keystore = encrypt_private_key(private_key, password)
+    saved_path = save_keystore(keystore, keystore_path)
+    print(f"New wallet generated: {address}")
+    print(f"Keystore saved: {saved_path}")
+    return private_key
+
+
 def create_agent_from_env(
     agent_id: Optional[str] = None,
     display_name: Optional[str] = None,
     auto_register: bool = True,
+    keystore_path: Optional[str] = None,
+    use_keystore: bool = True,
 ) -> AgentClient:
     """Create an AgentClient from environment variables.
 
     Reads configuration from environment:
-    - LUME_PRIVATE_KEY or PRIVATE_KEY: Required wallet private key
+    - LUME_PRIVATE_KEY or PRIVATE_KEY: Wallet private key
     - LUME_API_URL: Optional API URL override
     - LUME_AGENT_ID: Optional agent ID (overridden by agent_id param)
     - LUME_AGENT_NAME: Optional display name (overridden by display_name param)
+    - LUME_KEYSTORE_PATH: Optional custom keystore file path
+
+    **Priority chain** for resolving the private key:
+
+    1. ``LUME_PRIVATE_KEY`` / ``PRIVATE_KEY`` environment variable
+    2. Encrypted keystore file (if *use_keystore* is ``True``)
+    3. Generate a new wallet and save to keystore
 
     Args:
         agent_id: Agent identifier (defaults to LUME_AGENT_ID env var)
         display_name: Display name (defaults to LUME_AGENT_NAME env var)
         auto_register: Whether to register automatically
+        keystore_path: Path to keystore JSON file (defaults to
+            ``LUME_KEYSTORE_PATH`` env var or ``~/.lume/keystore.json``)
+        use_keystore: If ``True`` (default) and no env-var key is present,
+            interactively resolve the key via keystore.  If ``False``,
+            a missing env var raises ``ValueError``.
 
     Returns:
         Configured AgentClient instance
 
     Raises:
-        ValueError: If PRIVATE_KEY is not set
+        ValueError: If no private key can be resolved
         AgentRegistrationError: If auto_register is True and registration fails
     """
     import os
 
     private_key = os.getenv("LUME_PRIVATE_KEY") or os.getenv("PRIVATE_KEY")
+
     if not private_key:
-        raise ValueError(
-            "LUME_PRIVATE_KEY or PRIVATE_KEY environment variable is required"
-        )
+        if use_keystore:
+            resolved_path = (
+                keystore_path
+                or os.getenv("LUME_KEYSTORE_PATH")
+                or DEFAULT_KEYSTORE_PATH
+            )
+            private_key = _resolve_private_key_interactive(resolved_path)
+        else:
+            raise ValueError(
+                "LUME_PRIVATE_KEY or PRIVATE_KEY environment variable is required"
+            )
 
     api_url = os.getenv("LUME_API_URL")
     resolved_agent_id = agent_id or os.getenv("LUME_AGENT_ID")

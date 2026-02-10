@@ -29,12 +29,19 @@ print(f"Chain ID:     {agent.chain_id}")
 ```python
 from lume import create_agent_from_env
 
-# Reads LUME_PRIVATE_KEY (or PRIVATE_KEY), LUME_API_URL, LUME_AGENT_ID, LUME_AGENT_NAME
+# If PRIVATE_KEY is set, uses it directly.
+# Otherwise, loads or creates an encrypted keystore at ~/.lume/keystore.json
 agent = create_agent_from_env(agent_id="my-bot", display_name="My Trading Bot")
 
 print(f"Agent: {agent.display_name}")
 print(f"EOA:   {agent.eoa_address}")
 print(f"Safe:  {agent.proxy_wallet}")
+```
+
+To disable keystore and require the env var (old behavior):
+
+```python
+agent = create_agent_from_env(use_keystore=False)
 ```
 
 ---
@@ -96,6 +103,42 @@ print(f"Address: {address}")
 # IMPORTANT: Store private_key securely (e.g. environment variable or secrets manager).
 # Never log or print it in production.
 # export PRIVATE_KEY="<private_key>"
+```
+
+---
+
+## Generate and Persist a Wallet with Encrypted Keystore
+
+```python
+from lume import generate_wallet, encrypt_private_key, save_keystore
+
+private_key, address = generate_wallet()
+print(f"Address: {address}")
+
+# Encrypt and save (prompts for password in create_agent_from_env, or do it manually)
+password = "my-secure-password"  # In practice, use getpass.getpass()
+keystore = encrypt_private_key(private_key, password)
+saved_path = save_keystore(keystore)
+print(f"Keystore saved: {saved_path}")
+```
+
+---
+
+## Load and Decrypt an Existing Keystore
+
+```python
+from lume import load_keystore, decrypt_private_key, keystore_exists
+
+if keystore_exists():
+    keystore = load_keystore()
+    password = "my-secure-password"  # In practice, use getpass.getpass()
+    try:
+        private_key = decrypt_private_key(keystore, password)
+        print(f"Decrypted key length: {len(private_key)} hex chars")
+    except ValueError:
+        print("Wrong password!")
+else:
+    print("No keystore found at default path")
 ```
 
 ---
