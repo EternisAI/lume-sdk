@@ -5,6 +5,7 @@ All SDK exceptions inherit from :class:`LumeError`.
 Hierarchy::
 
     LumeError
+    ├── AuthenticationError
     ├── GraphQLError
     │   └── AgentRegistrationError
     ├── WebSocketError
@@ -22,6 +23,12 @@ from __future__ import annotations
 
 class LumeError(Exception):
     """Base exception for all Lume SDK errors."""
+
+    pass
+
+
+class AuthenticationError(LumeError):
+    """Operation requires a private key but the client was initialized without one."""
 
     pass
 

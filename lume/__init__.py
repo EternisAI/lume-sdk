@@ -24,6 +24,7 @@ from lume.constants import (
     USDC_ADDRESS,
 )
 from lume.exceptions import (
+    AuthenticationError,
     GraphQLError,
     InsufficientAllowanceError,
     InsufficientBalanceError,
@@ -83,6 +84,7 @@ __all__ = [
     # Client
     "LumeClient",
     # Exceptions
+    "AuthenticationError",
     "LumeError",
     "GraphQLError",
     "WebSocketError",

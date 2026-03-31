@@ -5,7 +5,7 @@ from lume.constants import (
     SIGNATURE_TYPE_POLY_GNOSIS_SAFE,
     get_config_with_env_overrides,
 )
-from lume.exceptions import GraphQLError
+from lume.exceptions import AuthenticationError, GraphQLError
 from lume.graphql import AuthenticatedGraphQLClient, GraphQLClient
 from lume.order_builder import OrderBuilder
 from lume.subscriptions import (
@@ -115,7 +115,7 @@ class LumeClient:
     def _require_auth(self) -> None:
         """Raise an error if the client was initialized without a private key."""
         if self.order_builder is None:
-            raise ValueError(
+            raise AuthenticationError(
                 "This operation requires authentication. "
                 "Initialize LumeClient with a private_key to use this method."
             )
@@ -138,8 +138,8 @@ class LumeClient:
         return address.lower()
 
     @property
-    def proxy_wallet(self) -> str:
-        """Get proxy wallet address."""
+    def proxy_wallet(self) -> Optional[str]:
+        """Get proxy wallet address. Returns None if client is unauthenticated."""
         return self._proxy_wallet
 
     def _fetch_proxy_wallet(self) -> str:
