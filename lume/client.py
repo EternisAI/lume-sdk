@@ -5,7 +5,7 @@ from lume.constants import (
     SIGNATURE_TYPE_POLY_GNOSIS_SAFE,
     get_config_with_env_overrides,
 )
-from lume.exceptions import GraphQLError
+from lume.exceptions import AuthenticationError, GraphQLError
 from lume.graphql import AuthenticatedGraphQLClient, GraphQLClient
 from lume.order_builder import OrderBuilder
 from lume.subscriptions import (
@@ -32,11 +32,16 @@ from lume.types import (
 
 
 class LumeClient:
-    """Client for interacting with Lume prediction markets."""
+    """Client for interacting with Lume prediction markets.
+
+    Can be initialized without a private key for public read-only calls
+    (e.g. getting events, markets, orderbooks). A private key is required
+    for authenticated operations like placing orders or managing positions.
+    """
 
     def __init__(
         self,
-        private_key: str,
+        private_key: Optional[str] = None,
         api_url: Optional[str] = None,
         chain_id: Optional[int] = None,
         fee_rate_bps: Optional[int] = None,
@@ -49,7 +54,8 @@ class LumeClient:
         Initialize Lume client.
 
         Args:
-            private_key: Private key for signing orders (hex string with or without 0x prefix)
+            private_key: Private key for signing orders (hex string with or without 0x prefix).
+                         Optional — omit for public read-only access.
             api_url: GraphQL API endpoint URL (default: from selected env config)
             chain_id: Chain ID for the network (default: from selected env config)
             fee_rate_bps: Fee rate in basis points
@@ -81,24 +87,38 @@ class LumeClient:
         self.ctf_exchange_address = resolved_ctf_exchange_address
         self.negrisk_exchange_address = resolved_negrisk_exchange_address
 
-        self.order_builder = OrderBuilder(
-            private_key=private_key,
-            chain_id=resolved_chain_id,
-            fee_rate_bps=resolved_fee_rate_bps,
-            signature_type=signature_type,
-        )
-        self.eoa_address = self.order_builder.eoa_address
-        self.graphql = AuthenticatedGraphQLClient(
-            resolved_api_url, self.order_builder.account
-        )
+        if private_key is not None:
+            self.order_builder = OrderBuilder(
+                private_key=private_key,
+                chain_id=resolved_chain_id,
+                fee_rate_bps=resolved_fee_rate_bps,
+                signature_type=signature_type,
+            )
+            self.eoa_address = self.order_builder.eoa_address
+            self.graphql = AuthenticatedGraphQLClient(
+                resolved_api_url, self.order_builder.account
+            )
 
-        self._proxy_wallet = proxy_wallet
-        if self._proxy_wallet is None:
-            self._proxy_wallet = self._fetch_proxy_wallet()
+            self._proxy_wallet = proxy_wallet
+            if self._proxy_wallet is None:
+                self._proxy_wallet = self._fetch_proxy_wallet()
+        else:
+            self.order_builder = None
+            self.eoa_address = None
+            self.graphql = GraphQLClient(resolved_api_url)
+            self._proxy_wallet = proxy_wallet
 
         self.ws_url = self._derive_ws_url(resolved_api_url)
         self._ws_client: Optional[GraphQLWebSocketClient] = None
         self._subscription_manager: Optional[SubscriptionManager] = None
+
+    def _require_auth(self) -> None:
+        """Raise an error if the client was initialized without a private key."""
+        if self.order_builder is None:
+            raise AuthenticationError(
+                "This operation requires authentication. "
+                "Initialize LumeClient with a private_key to use this method."
+            )
 
     def _derive_ws_url(self, api_url: str) -> str:
         """Derive WebSocket URL from HTTP API URL."""
@@ -118,8 +138,8 @@ class LumeClient:
         return address.lower()
 
     @property
-    def proxy_wallet(self) -> str:
-        """Get proxy wallet address."""
+    def proxy_wallet(self) -> Optional[str]:
+        """Get proxy wallet address. Returns None if client is unauthenticated."""
         return self._proxy_wallet
 
     def _fetch_proxy_wallet(self) -> str:
@@ -237,6 +257,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails
         """
+        self._require_auth()
         mutation = """
         mutation($input: PlaceOrderInput!) {
             placeOrder(input: $input) {
@@ -320,6 +341,7 @@ class LumeClient:
             GraphQLError: If the operation fails
             ValueError: If outcome not found
         """
+        self._require_auth()
         market = self.get_market(order_args.market_id)
         outcome = self._resolve_outcome(
             order_args.market_id, order_args.outcome, market
@@ -579,6 +601,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails
         """
+        self._require_auth()
         mutation = """
         mutation($orderId: ID!) {
             cancelOrder(orderId: $orderId) {
@@ -608,6 +631,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails
         """
+        self._require_auth()
         mutation = """
         mutation($marketId: ID!) {
             cancelMyOrdersByMarket(marketId: $marketId) {
@@ -640,6 +664,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails
         """
+        self._require_auth()
         mutation = """
         mutation($eventId: ID!) {
             cancelMyOrdersByEvent(eventId: $eventId) {
@@ -847,6 +872,7 @@ class LumeClient:
             Dict with id, username, address, proxyWalletAddress, eoaWalletAddress,
             karma, totalVolume, totalTrades.
         """
+        self._require_auth()
         query = """
         query {
             me {
@@ -912,6 +938,7 @@ class LumeClient:
             Dict with balance, locked, available,
             lifetimeDeposits, lifetimeWithdrawals.
         """
+        self._require_auth()
         query = """
         query {
             myBalance {
@@ -935,6 +962,7 @@ class LumeClient:
         Returns:
             True on success.
         """
+        self._require_auth()
         mutation = """
         mutation {
             updateProxyWallet
@@ -952,6 +980,7 @@ class LumeClient:
         Returns:
             True on success.
         """
+        self._require_auth()
         mutation = """
         mutation($username: String!) {
             updateUsername(username: $username)
@@ -991,6 +1020,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails.
         """
+        self._require_auth()
         mutation = """
         mutation($input: RegisterWalletUserInput!) {
             registerWalletUser(input: $input) {
@@ -1040,6 +1070,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails.
         """
+        self._require_auth()
         mutation = """
         mutation($input: PayRelayFeeInput!) {
             payRelayFee(input: $input) {
@@ -1081,6 +1112,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the query fails.
         """
+        self._require_auth()
         query = """
         query {
             myOnboardingStatus {
@@ -1130,6 +1162,7 @@ class LumeClient:
         Raises:
             GraphQLError: If the mutation fails or onboarding is incomplete.
         """
+        self._require_auth()
         mutation = """
         mutation($input: RelaySafeTransactionInput!) {
             relaySafeTransaction(input: $input) {
@@ -1367,6 +1400,7 @@ class LumeClient:
         Returns:
             Dict with orders list, pageInfo, and totalCount.
         """
+        self._require_auth()
         query = """
         query($marketId: ID!, $status: OrderStatus, $first: Int, $after: ID) {
             myOrders(marketId: $marketId, status: $status, first: $first, after: $after) {
@@ -1422,6 +1456,7 @@ class LumeClient:
         Returns:
             Dict with positions list, pageInfo, and totalCount.
         """
+        self._require_auth()
         query = """
         query($marketId: ID!, $first: Int, $after: ID) {
             myPositions(marketId: $marketId, first: $first, after: $after) {
@@ -1466,6 +1501,7 @@ class LumeClient:
         Returns:
             Dict with redeemed, received, and message.
         """
+        self._require_auth()
         mutation = """
         mutation($input: CompleteSetInput!) {
             redeemCompleteSet(input: $input) {
@@ -1601,6 +1637,7 @@ class LumeClient:
         Returns:
             Dict with the created comment data.
         """
+        self._require_auth()
         mutation = """
         mutation($input: CreateCommentInput!) {
             createComment(input: $input) {
@@ -1635,6 +1672,7 @@ class LumeClient:
         Returns:
             Dict with updated comment data.
         """
+        self._require_auth()
         mutation = """
         mutation($input: UpdateCommentInput!) {
             updateComment(input: $input) {
@@ -1658,6 +1696,7 @@ class LumeClient:
         Returns:
             True on success.
         """
+        self._require_auth()
         mutation = """
         mutation($id: ID!) {
             deleteComment(id: $id)
@@ -1676,6 +1715,7 @@ class LumeClient:
         Returns:
             Dict with updated comment data including upvotes/downvotes.
         """
+        self._require_auth()
         mutation = """
         mutation($commentId: ID!, $vote: VoteValue!) {
             voteComment(commentId: $commentId, vote: $vote) {
@@ -1760,6 +1800,7 @@ class LumeClient:
         Returns:
             Dict with event and market data.
         """
+        self._require_auth()
         mutation = """
         mutation($input: CreateUserBetInput!) {
             createUserBet(input: $input) {
@@ -1807,6 +1848,7 @@ class LumeClient:
         Raises:
             WebSocketError: If connection fails
         """
+        self._require_auth()
         if self._ws_client is None:
             self._ws_client = GraphQLWebSocketClient(
                 ws_url=self.ws_url,
