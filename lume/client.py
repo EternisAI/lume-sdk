@@ -956,6 +956,53 @@ class LumeClient:
         data = self.graphql.query(query)
         return data["myBalance"]
 
+    def get_onchain_balance(self, rpc_url: Optional[str] = None) -> dict:
+        """Get the on-chain USDC balance of the proxy wallet.
+        Args:
+            rpc_url: RPC endpoint URL. Defaults to the configured network RPC.
+
+        Returns:
+            Dict with 'available' (raw atomic units) and 'available_decimal'.
+
+        Raises:
+            AuthenticationError: If client has no private key.
+            ValueError: If no proxy wallet is set.
+        """
+        self._require_auth()
+
+        if not self._proxy_wallet:
+            raise ValueError(
+                "No proxy wallet address available. "
+                "Complete onboarding before checking on-chain balance."
+            )
+
+        from web3 import Web3
+
+        from lume.constants import USDC_ADDRESS, get_config_with_env_overrides
+        from lume.utils import from_atomic
+
+        config = get_config_with_env_overrides()
+        w3 = Web3(Web3.HTTPProvider(rpc_url or config.rpc_url))
+
+        erc20_balance_abi = [
+            {
+                "name": "balanceOf",
+                "type": "function",
+                "stateMutability": "view",
+                "inputs": [{"name": "account", "type": "address"}],
+                "outputs": [{"name": "", "type": "uint256"}],
+            }
+        ]
+        usdc = w3.eth.contract(
+            address=Web3.to_checksum_address(USDC_ADDRESS),
+            abi=erc20_balance_abi,
+        )
+        raw = usdc.functions.balanceOf(
+            Web3.to_checksum_address(self._proxy_wallet)
+        ).call()
+
+        return {"available": str(raw), "available_decimal": str(from_atomic(raw))}
+
     def update_proxy_wallet(self) -> bool:
         """Set or update the proxy wallet address (derived from EOA).
 
