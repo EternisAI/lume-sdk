@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import os
 from decimal import Decimal, ROUND_DOWN
+from pathlib import Path
 
 from eth_account import Account
+
+DEFAULT_KEYSTORE_DIR: str = os.path.join(str(Path.home()), ".lume")
+DEFAULT_KEYSTORE_PATH: str = os.path.join(DEFAULT_KEYSTORE_DIR, "keystore.json")
 
 
 def generate_wallet() -> tuple[str, str]:
@@ -51,3 +57,86 @@ def from_atomic(amount: int) -> Decimal:
         Decimal value (e.g. ``Decimal('1.500000')``).
     """
     return Decimal(amount) / Decimal("1000000")
+
+
+def encrypt_private_key(private_key: str, password: str) -> dict:
+    """Encrypt a private key using Ethereum keystore v3 format.
+
+    Args:
+        private_key: Hex private key (with or without 0x prefix).
+        password: Password to encrypt with.
+
+    Returns:
+        Keystore v3 JSON-compatible dict.
+    """
+    if not private_key.startswith("0x"):
+        private_key = "0x" + private_key
+    return Account.encrypt(private_key, password)
+
+
+def decrypt_private_key(keystore: dict, password: str) -> str:
+    """Decrypt a private key from an Ethereum keystore v3 dict.
+
+    Args:
+        keystore: Keystore v3 dict (as returned by :func:`encrypt_private_key`).
+        password: Password used during encryption.
+
+    Returns:
+        Hex private key *without* the ``0x`` prefix.
+
+    Raises:
+        ValueError: If the password is incorrect.
+    """
+    try:
+        raw = Account.decrypt(keystore, password)
+        return raw.hex()
+    except Exception as exc:
+        raise ValueError("Incorrect password or corrupted keystore") from exc
+
+
+def save_keystore(keystore: dict, path: str = DEFAULT_KEYSTORE_PATH) -> str:
+    """Persist a keystore dict to disk with restrictive permissions.
+
+    Creates the parent directory (mode 0o700) if it does not exist and
+    writes the file with mode 0o600 so only the current user can read it.
+
+    Args:
+        keystore: Keystore v3 dict.
+        path: Destination file path.
+
+    Returns:
+        The absolute path where the keystore was saved.
+    """
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(keystore, f, indent=2)
+    os.chmod(path, 0o600)
+    return os.path.abspath(path)
+
+
+def load_keystore(path: str = DEFAULT_KEYSTORE_PATH) -> dict | None:
+    """Load a keystore dict from disk.
+
+    Args:
+        path: Path to the keystore JSON file.
+
+    Returns:
+        The parsed keystore dict, or ``None`` if the file does not exist.
+    """
+    if not os.path.isfile(path):
+        return None
+    with open(path) as f:
+        return json.load(f)
+
+
+def keystore_exists(path: str = DEFAULT_KEYSTORE_PATH) -> bool:
+    """Check whether a keystore file exists at *path*.
+
+    Args:
+        path: Path to check.
+
+    Returns:
+        ``True`` if the file exists, ``False`` otherwise.
+    """
+    return os.path.isfile(path)

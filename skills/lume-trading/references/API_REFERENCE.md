@@ -68,20 +68,43 @@ Get current wallet authentication headers for custom requests.
 **Returns:** Dict with `X-Wallet-Address`, `X-Wallet-Nonce`,
 `X-Wallet-Timestamp`, `X-Wallet-Signature`.
 
-### `create_agent_from_env(agent_id=None, display_name=None, auto_register=True) -> AgentClient`
+### `create_agent_from_env(agent_id=None, display_name=None, auto_register=True, keystore_path=None, use_keystore=True) -> AgentClient`
 
-Factory function to create an `AgentClient` from environment variables.
+Factory function to create an `AgentClient` from environment variables. Supports
+automatic encrypted keystore management when no private key env var is set.
+
+**Priority chain** for resolving the private key:
+1. `LUME_PRIVATE_KEY` / `PRIVATE_KEY` env var
+2. Encrypted keystore file (if `use_keystore=True`)
+3. Generate new wallet and save to keystore
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `agent_id` | `str \| None` | Agent identifier (defaults to `LUME_AGENT_ID` env var) |
+| `display_name` | `str \| None` | Display name (defaults to `LUME_AGENT_NAME` env var) |
+| `auto_register` | `bool` | Whether to register automatically (default: True) |
+| `keystore_path` | `str \| None` | Path to keystore JSON (defaults to `LUME_KEYSTORE_PATH` env var or `~/.lume/keystore.json`) |
+| `use_keystore` | `bool` | If `True` (default), use interactive keystore when no env var key is set. If `False`, missing env var raises `ValueError`. |
 
 **Environment variables:**
-- `LUME_PRIVATE_KEY` or `PRIVATE_KEY` (required)
+- `LUME_PRIVATE_KEY` or `PRIVATE_KEY` (optional if keystore enabled)
 - `LUME_API_URL` (optional)
 - `LUME_AGENT_ID` (optional, overridden by `agent_id` param)
 - `LUME_AGENT_NAME` (optional, overridden by `display_name` param)
+- `LUME_KEYSTORE_PATH` (optional, custom keystore file path)
 
 ```python
 from lume import create_agent_from_env
 
+# With env var set -- uses PRIVATE_KEY directly, keystore ignored
 agent = create_agent_from_env(agent_id="my-bot")
+
+# Without env var -- prompts for password, loads/creates keystore
+agent = create_agent_from_env()
+
+# Disable keystore (old behavior: require env var)
+agent = create_agent_from_env(use_keystore=False)
 ```
 
 ---
@@ -845,6 +868,111 @@ Generate a new Ethereum private key and address. No network connection required.
 from lume import generate_wallet
 
 private_key, address = generate_wallet()
+```
+
+### `DEFAULT_KEYSTORE_PATH`
+
+Default keystore file path: `~/.lume/keystore.json`. Used by `create_agent_from_env()`
+and the keystore utility functions as the default `path` argument.
+
+```python
+from lume import DEFAULT_KEYSTORE_PATH
+
+print(DEFAULT_KEYSTORE_PATH)  # e.g., /home/user/.lume/keystore.json
+```
+
+### `encrypt_private_key(private_key: str, password: str) -> dict`
+
+Encrypt a private key using Ethereum keystore v3 format.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `private_key` | `str` | Hex private key (with or without 0x prefix) |
+| `password` | `str` | Password to encrypt with |
+
+**Returns:** Keystore v3 JSON-compatible dict.
+
+```python
+from lume import encrypt_private_key
+
+keystore = encrypt_private_key("aabbccdd" * 8, "my-password")
+```
+
+### `decrypt_private_key(keystore: dict, password: str) -> str`
+
+Decrypt a private key from an Ethereum keystore v3 dict.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `keystore` | `dict` | Keystore v3 dict |
+| `password` | `str` | Password used during encryption |
+
+**Returns:** Hex private key without the `0x` prefix.
+
+**Raises:** `ValueError` if the password is incorrect or keystore is corrupted.
+
+```python
+from lume import decrypt_private_key
+
+private_key = decrypt_private_key(keystore, "my-password")
+```
+
+### `save_keystore(keystore: dict, path: str = DEFAULT_KEYSTORE_PATH) -> str`
+
+Persist a keystore dict to disk. Creates the parent directory with mode `0o700`
+and writes the file with mode `0o600`.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `keystore` | `dict` | Keystore v3 dict |
+| `path` | `str` | Destination file path (default: `~/.lume/keystore.json`) |
+
+**Returns:** Absolute path where the keystore was saved.
+
+```python
+from lume import save_keystore
+
+saved_path = save_keystore(keystore, "/custom/path/keystore.json")
+```
+
+### `load_keystore(path: str = DEFAULT_KEYSTORE_PATH) -> dict | None`
+
+Load a keystore dict from disk.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `str` | Path to the keystore JSON file |
+
+**Returns:** Parsed keystore dict, or `None` if the file does not exist.
+
+```python
+from lume import load_keystore
+
+ks = load_keystore()
+if ks:
+    print("Keystore found")
+```
+
+### `keystore_exists(path: str = DEFAULT_KEYSTORE_PATH) -> bool`
+
+Check whether a keystore file exists at the given path.
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `str` | Path to check |
+
+**Returns:** `True` if the file exists, `False` otherwise.
+
+```python
+from lume import keystore_exists
+
+if keystore_exists():
+    print("Keystore ready")
 ```
 
 ### `to_atomic(amount: float | int | str | Decimal) -> int`

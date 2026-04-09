@@ -68,7 +68,17 @@ from lume.types import (
     Outcome,
     RelayResponse,
 )
-from lume.utils import from_atomic, generate_wallet, to_atomic
+from lume.utils import (
+    DEFAULT_KEYSTORE_PATH,
+    decrypt_private_key,
+    encrypt_private_key,
+    from_atomic,
+    generate_wallet,
+    keystore_exists,
+    load_keystore,
+    save_keystore,
+    to_atomic,
+)
 from lume.websocket import GraphQLWebSocketClient
 
 __version__ = "0.1.0"
@@ -129,9 +139,15 @@ __all__ = [
     "SettlementBatch",
     "SubscriptionManager",
     # Utils
-    "generate_wallet",
-    "to_atomic",
+    "DEFAULT_KEYSTORE_PATH",
+    "decrypt_private_key",
+    "encrypt_private_key",
     "from_atomic",
+    "generate_wallet",
+    "keystore_exists",
+    "load_keystore",
+    "save_keystore",
+    "to_atomic",
     # Types
     "Event",
     "Market",
